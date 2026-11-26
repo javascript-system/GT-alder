@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTAlder</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <video id="bgvid" src="vid.mp4" loop playsinline preload="auto"></video>
+  <canvas id="c"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="speed">0 km/h</div>
+    <div id="track"><div id="bar"></div></div>
+    <div id="dist">3.0 km</div>
+  </div>
+  <div id="ammo" class="hidden"></div>
+  <div id="warn" class="hidden">!</div>
+  <div id="hint" class="hidden"></div>
+  <div id="redtint"></div>
+  <div id="fade"></div>
+  <div id="aim" class="hidden">
+    <div class="reticle a"></div>
+    <div class="reticle b"></div>
+    <p id="aim-msg">ESPAÇO quando as miras se tocarem!</p>
+  </div>
+
+  <div id="ad" class="hidden">
+    <small>Anúncio</small>
+    <div id="ad-msg" class="hidden"></div>
+    <img id="ad-img" alt="Anúncio">
+    <button id="ad-skip" disabled>Pular anúncio em 5s</button>
+  </div>
+
+  <section id="s-click" class="screen"><p class="big">Clique para iniciar</p></section>
+
+  <section id="s-press" class="screen hidden"><p id="press-text" class="big blink">Carregando...</p></section>
+
+  <section id="s-menu" class="screen hidden">
+    <h1 class="title">GTAlder</h1>
+    <button id="btn-play">Jogar</button>
+    <button id="btn-noads" class="small hidden">Desativar propagandas</button>
+  </section>
+
+  <section id="s-levels" class="screen hidden">
+    <h2 class="end">Escolha a fase</h2>
+    <div class="btns">
+      <button class="lvl" data-lv="1">Fase 1</button>
+      <button class="lvl" data-lv="2">Fase 2</button>
+      <button class="lvl" data-lv="3">Fase 3</button>
+      <button class="lvl" data-lv="4">Fase 4</button>
+      <button class="lvl" data-lv="5">Fase 5 (Boss)</button>
+    </div>
+    <button id="btn-levels-back">Voltar</button>
+  </section>
+
+  <section id="s-story" class="screen hidden">
+    <div class="story-box">
+      <p id="story-text"></p>
+      <small>Clique ou ENTER para pular</small>
+    </div>
+  </section>
+
+  <section id="s-win" class="screen hidden">
+    <h2 class="end good">Você conseguiu escapar</h2>
+    <p id="win-sub"></p>
+    <button id="btn-next">Próxima fase</button>
+  </section>
+
+  <section id="s-victory" class="screen hidden"><img id="victory-img" src="victory.webp" alt=""></section>
+
+  <section id="s-again" class="screen hidden"><button id="btn-again">Jogar de novo</button></section>
+
+  <section id="s-lose" class="screen hidden">
+    <h2 class="end bad">Oh não! O Leo e o Henrique te alcançaram!</h2>
+    <div class="btns">
+      <button id="btn-revive">Assistir anúncio e reviver</button>
+      <button class="retry">Tentar novamente</button>
+    </div>
+  </section>
+
+  <section id="s-bossdead" class="screen hidden">
+    <h2 class="end bad">Oh não! Aldemir morreu, tente novamente</h2>
+    <button class="retry">Tentar novamente</button>
+  </section>
+
+  <script type="module" src="ui.js"></script>
+</body>
+</html>

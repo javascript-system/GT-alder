@@ -1,0 +1,206 @@
+import { Game } from './game.js';
+
+const $ = (id) => document.getElementById(id);
+const screens = ['s-click', 's-press', 's-menu', 's-levels', 's-story', 's-win', 's-lose', 's-victory', 's-again', 's-bossdead'];
+const video = $('bgvid');
+
+const STORY =
+  'Você estava dando aula para o 7B, mas estavam fazendo muita bagunça e você ficou cansado. ' +
+  'O seu objetivo é fugir com o seu carro e não deixar que os seus melhores alunos te alcancem, ' +
+  'para descansar em paz não eterna.';
+
+let current = 's-click';
+let loaded = false;
+let typer = null;
+let typing = false;
+let level = 1;
+
+function show(id) {
+  current = id;
+  screens.forEach((s) => $(s).classList.toggle('hidden', s !== id));
+}
+
+/* 1) Clique para iniciar -> toca o vídeo e carrega os assets */
+$('s-click').addEventListener('click', () => {
+  if (current !== 's-click') return;
+  show('s-press');
+  video.controls = false;
+  video.play().catch(() => {});
+  Game.loadAssets((p) => ($('press-text').textContent = `Carregando... ${Math.round(p * 100)}%`)).then(() => {
+    loaded = true;
+    $('press-text').textContent = 'Pressione ENTER';
+  });
+});
+
+/* 2) ENTER -> tela principal */
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (current === 's-press' && loaded) show('s-menu');
+  else if (current === 's-story') advanceStory();
+});
+
+/* Códigos secretos no menu: "aldemas" abre a escolha de fase; "alder" (ou aldemas) mostra o botão de testar sem propagandas.
+   O botão é só para testes e não mexe no chefão final. */
+let typed = '';
+let adsOff = false;
+window.addEventListener('keydown', (e) => {
+  if (current !== 's-menu' || e.key.length !== 1) return;
+  typed = (typed + e.key.toLowerCase()).slice(-7);
+  if (typed.endsWith('aldemas')) { typed = ''; $('btn-noads').classList.remove('hidden'); show('s-levels'); }
+  else if (typed.endsWith('alder')) { typed = ''; $('btn-noads').classList.remove('hidden'); }
+});
+$('btn-noads').addEventListener('click', () => {
+  adsOff = !adsOff;
+  $('btn-noads').textContent = adsOff ? 'Propagandas desativadas (clique para ativar)' : 'Desativar propagandas';
+});
+document.querySelectorAll('.lvl').forEach((b) =>
+  b.addEventListener('click', () => { level = +b.dataset.lv; startGame(); }));
+$('btn-levels-back').addEventListener('click', () => show('s-menu'));
+
+/* 3) Jogar -> historinha */
+$('btn-play').addEventListener('click', () => {
+  show('s-story');
+  typeStory();
+});
+
+function typeStory() {
+  const el = $('story-text');
+  el.textContent = '';
+  let i = 0;
+  typing = true;
+  clearInterval(typer);
+  typer = setInterval(() => {
+    el.textContent = STORY.slice(0, ++i);
+    if (i >= STORY.length) { clearInterval(typer); typing = false; }
+  }, 35);
+}
+
+function advanceStory() {
+  if (typing) {            // primeiro toque: completa o texto
+    clearInterval(typer);
+    typing = false;
+    $('story-text').textContent = STORY;
+  } else {                 // segundo toque: começa o jogo
+    level = 1;
+    startGame();
+  }
+}
+document.querySelector('.story-box').addEventListener('click', advanceStory);
+
+/* 4) Jogo */
+function startGame(opts = {}) {
+  screens.forEach((s) => $(s).classList.add('hidden'));
+  current = 'playing';
+  video.pause();
+  document.body.classList.add('playing');
+  $('hud').classList.remove('hidden');
+  Game.start(level, opts);
+}
+
+let victoryTimer;
+function goAgain() {
+  clearTimeout(victoryTimer);
+  if (current === 's-victory') show('s-again');
+}
+
+Game.onEnd = (result, lv, canRevive) => {
+  level = lv;
+  $('hud').classList.add('hidden');
+  $('warn').classList.add('hidden');
+  $('ammo').classList.add('hidden');
+  if (result === 'win' && lv >= 4) {
+    // vitória final: a imagem tem texto, então aparece sozinha; depois só o botão
+    show('s-victory');
+    victoryTimer = setTimeout(goAgain, 8000);
+  } else if (result === 'win') {
+    $('win-sub').textContent = {
+      1: 'Mas eles ainda estão na sua cola... e agora os alunos vêm atrás de você.',
+      2: 'A estrada acabou no rio. Hora de pegar o barco... mas tem algo nadando atrás de você.',
+      3: 'Você despistou o jacaré, mas a noite caiu e o mar acabou. Hora de decolar.',
+    }[lv];
+    $('btn-next').textContent = `Fase ${lv + 1}`;
+    show('s-win');
+  } else if (lv >= 5) {
+    show('s-bossdead');                 // chefão: tudo preto + mensagem
+  } else {
+    // tela de morte: reviver (anúncio, 1x por fase) ou tentar novamente
+    $('btn-revive').classList.toggle('hidden', !canRevive);
+    show('s-lose');
+  }
+};
+
+$('s-victory').addEventListener('click', goAgain);
+window.addEventListener('keydown', (e) => { if (e.key === 'Enter') goAgain(); });
+$('btn-again').addEventListener('click', () => { level = 1; startGame(); });
+
+$('btn-next').addEventListener('click', () => { level = Math.min(5, level + 1); startGame(); });
+
+/* Anúncios: 5s até poder pular */
+const AD_COUNT = 7; // ads/1.webp ... ads/7.webp
+function showAd(done) {
+  $('ad-img').src = `ads/${1 + Math.floor(Math.random() * AD_COUNT)}.webp`;
+  $('ad').classList.remove('hidden');
+  $('ad-msg').className = 'hidden';
+  $('ad-img').classList.remove('hidden');
+  const btn = $('ad-skip');
+  btn.classList.remove('hidden');
+  let t = 5;
+  btn.disabled = true;
+  btn.textContent = `Pular anúncio em ${t}s`;
+  const iv = setInterval(() => {
+    if (--t > 0) { btn.textContent = `Pular anúncio em ${t}s`; return; }
+    clearInterval(iv);
+    btn.disabled = false;
+    btn.textContent = 'Pular anúncio';
+  }, 1000);
+  btn.onclick = () => {
+    if (btn.disabled) return;
+    $('ad').classList.add('hidden');
+    done();
+  };
+}
+Game.onAd = () => (adsOff ? Game.resume() : showAd(() => Game.resume()));
+
+/* Tentar novamente: repete a fase atual */
+$('btn-revive').addEventListener('click', () => (adsOff ? doRevive() : showReviveAd()));
+document.querySelectorAll('.retry').forEach((b) => b.addEventListener('click', () => startGame({ retry: true })));
+
+/* Anúncio de reviver: 30s. Pular só depois de 5s e perde o prêmio. */
+function showReviveAd() {
+  const msg = $('ad-msg'), btn = $('ad-skip'), img = $('ad-img');
+  img.src = `ads/${1 + Math.floor(Math.random() * AD_COUNT)}.webp`;
+  img.classList.remove('hidden');
+  $('ad').classList.remove('hidden');
+  msg.className = '';
+  msg.textContent = 'Assista até o fim para reviver: 30s';
+  btn.classList.add('hidden');
+  btn.disabled = false;
+  btn.textContent = 'Pular anúncio';
+  let t = 0;
+  const iv = setInterval(() => {
+    t += 0.25;
+    msg.textContent = `Assista até o fim para reviver: ${Math.ceil(30 - t)}s`;
+    if (t >= 5) btn.classList.remove('hidden');
+    if (t >= 30) {
+      clearInterval(iv);
+      doRevive();
+    }
+  }, 250);
+  btn.onclick = () => {
+    clearInterval(iv);
+    img.classList.add('hidden');
+    btn.classList.add('hidden');
+    msg.className = 'lost';
+    msg.textContent = 'Você perdeu o prêmio! Recomeçando...';
+    setTimeout(() => { $('ad').classList.add('hidden'); msg.className = 'hidden'; startGame(); }, 2200);
+  };
+}
+
+function doRevive() {
+  $('ad').classList.add('hidden');
+  $('ad-msg').className = 'hidden';
+  screens.forEach((s) => $(s).classList.add('hidden'));
+  current = 'playing';
+  $('hud').classList.remove('hidden');
+  Game.revive();
+}
