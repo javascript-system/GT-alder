@@ -485,6 +485,7 @@ const sfx = {
   growl: () => { tone(90, 0.6, 'sawtooth', 0.2, 55); noise(0.5, 0.25, 400); },
   crate: () => { noise(0.25, 0.5, 1600); tone(160, 0.25, 'sawtooth', 0.15, 50); },
   lane: () => noise(0.18, 0.25, 2500),
+  skid: () => { noise(0.5, 0.3, 6500); tone(1750, 0.45, 'sawtooth', 0.045, 1050); tone(2350, 0.4, 'square', 0.025, 1500, 0.04); },
   shoot: () => { tone(900, 0.09, 'square', 0.07, 180); noise(0.06, 0.2, 3000); },
   pop: () => tone(520, 0.14, 'triangle', 0.14, 110),
   beep: () => tone(1300, 0.09, 'square', 0.1),
@@ -1039,7 +1040,10 @@ function changeLane(d) {
   if (state !== 'playing' || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
   const air9 = mode === 'plane';
   const n = Math.max(air9 ? 1 : 0, Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
-  if (n !== lane) { lane = n; sfx.lane(); }
+  if (n !== lane) {
+    if (boss && boss.stage === 'fight') { boss.drift = { t: 0, dir: Math.sign(n - lane) }; skidSound(); }   // curva no chefão: carro de lado + fumaça + som de drift
+    lane = n; sfx.lane();
+  }
 }
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -1565,9 +1569,10 @@ function placeWarn(w, x, y, z) {                     // o "!" na tela segue um p
   w.style.left = ((v.x + 1) / 2) * innerWidth + 'px';
   w.style.top = ((1 - v.y) / 2) * innerHeight + 'px';
 }
-function newWarn() {
+function newWarn(ch = '!', col = '') {
   const w = document.createElement('div');
-  w.className = 'bwarn'; w.textContent = '!';
+  w.className = 'bwarn'; w.textContent = ch;
+  if (col) { w.style.color = col; w.style.textShadow = `4px 4px 0 #000, -3px -3px 0 #fff3, 0 0 24px ${col}`; }
   document.body.appendChild(w);
   return w;
 }
@@ -1682,20 +1687,59 @@ function updateBoss(dt) {
   else updateFinale(dt);
 }
 
+/* ---- fumaça de pneu e som de drift (curvas e freadas no chefão) ---- */
+function skidSound() {
+  const b = boss;
+  if (!b || b.skidT > 0) return;
+  b.skidT = 0.4;
+  sfx.skid();
+}
+function tireSmoke(dt, rate) {
+  const b = boss, P = carObj.position;
+  b.smokeAcc += dt * rate;
+  while (b.smokeAcc >= 1) {
+    b.smokeAcc -= 1;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    puff(P.x + side * 0.95 + rnd(-0.2, 0.2), 0.3, cz + 1.7, Math.random() < 0.25 ? 0x8a8a8a : 0xe6e6e6, rnd(0.8, 1.5), rnd(0.7, 1.2), rnd(0.8, 2), 0.7, -0.3);
+  }
+}
 function driveCar(dt) {
-  const P = carObj.position;
-  if (!(boss && boss.air)) {
+  const P = carObj.position, b = boss;
+  const fight = !!b && b.stage === 'fight';
+  if (fight && b.skidT > 0) b.skidT -= dt;
+  if (!(b && b.air)) {
     const accel = keys['w'] || keys['arrowup'], brake = keys['s'] || keys['arrowdown'];
+    const held = fight && b.stopUntil > b.t;                                  // fogo na pista: dá para ficar parado até apagar
+    const hard = fight && ((b.pe && b.pe.kind === 'fast') || held);           // avião amarelo: freio forte, até parar
+    const slowEv = fight && b.pe && b.pe.kind === 'slow';                     // avião azul: frear não adianta, tem que acelerar
+    const prev = speed;
     if (accel) speed += 14 * dt;
-    else if (brake) speed -= 24 * dt;
+    else if (brake) speed = hard ? speed - 70 * dt : slowEv ? Math.max(speed - 24 * dt, Math.min(speed, 42)) : speed - 24 * dt;
+    else if (held && speed < 12) speed = Math.max(0, speed - 10 * dt);        // parado: fica parado
     else speed += Math.sign(CRUISE - speed) * Math.min(Math.abs(CRUISE - speed), 6 * dt);
-    speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+    speed = Math.max(hard ? 0 : Math.min(MIN_SPEED, prev), Math.min(MAX_SPEED, speed));
+    if (fight && brake && !accel && prev - speed > 0.05 && prev > 4) {        // freando de verdade: fumaça e rastro sonoro
+      tireSmoke(dt, hard ? 75 : 24);
+      skidSound();
+    }
   }
   cz -= speed * dt;
   const tx = LANES[lane];
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
   P.z = cz;
   carObj.rotation.z = (P.x - tx) * 0.05;
+  const dr = b && b.drift;
+  if (dr && dr.dir) {                                                         // drift: carro fica torto na curva e solta fumaça
+    dr.t += dt;
+    const k = dr.t / 0.75;
+    if (k >= 1) { dr.dir = 0; carObj.rotation.y = 0; }
+    else {
+      carObj.rotation.y = -dr.dir * 0.62 * Math.sin(Math.PI * Math.pow(k, 0.6));
+      carObj.rotation.z += dr.dir * 0.05 * Math.sin(Math.PI * k);
+      if (speed > 6) tireSmoke(dt, 85 * (1 - k * 0.5));
+      shake = Math.max(shake, 0.12);
+    }
+  } else carObj.rotation.y = 0;
   if (eng) eng.update(speed);
   if (invuln > 0) { invuln -= dt; carModel.visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
 }
@@ -1779,6 +1823,7 @@ function startDefeat() {
   const b = boss;
   b.stage = 'defeat'; b.t = 0; b.ph = 'shake';
   b.hasGun = false; b.carAura.visible = false; gun.visible = false;
+  b.drift = null; b.stopUntil = 0; carObj.rotation.y = 0;
   clearHazards();
   aimEl.classList.add('hidden');
   hud.ammo.classList.add('hidden');
@@ -2019,11 +2064,11 @@ function updFx(dt) {
     if (f.step(f, dt) === false || f.z > cz + 40) { f.objs.forEach((o) => scene.remove(o)); b.fx.splice(i, 1); }
   }
   b.bands = b.bands.filter((x) => x.z < cz + 30);
-  b.zones = b.zones.filter((x) => x.z < cz + 30);
+  b.zones = b.zones.filter((x) => x.z < cz + 30 && !(x.exp && b.t > x.exp));
 }
 function updZones(P) {                               // destroços/carcaças na pista matam; a banda correspondente já garante uma faixa livre
   if (!canHurt()) return false;
-  for (const zn of boss.zones) if (Math.hypot(P.x - zn.x, cz - zn.z) < zn.r) { explode(P.x, P.y, cz); return true; }
+  for (const zn of boss.zones) if (!(zn.exp && boss.t > zn.exp) && Math.hypot(P.x - zn.x, cz - zn.z) < zn.r) { explode(P.x, P.y, cz); return true; }
   return false;
 }
 
@@ -2051,6 +2096,7 @@ function newBoss() {
     fx: [], zones: [], bands: [], later: [],
     tGun: 0, tRamp: 0, tStrike: 0, tSign: 0, tCroc: 0, tPlane: 0, tDrop: 0, speakT: 6,
     hz: 0, plane: null, fire: null, gold: null, carAura: null, expl: null,
+    stopUntil: 0, drift: null, skidT: 0, smokeAcc: 0,
   };
 }
 function clearHazards() {
@@ -2080,7 +2126,7 @@ function clearBoss() {
   setFade('#fff', 0, 0); setTint(false);
   BOSS_LV.red = true;
   hud.bar.style.background = '';
-  if (carObj) carObj.rotation.x = 0;
+  if (carObj) carObj.rotation.set(0, 0, 0);
   if (gun) gun.visible = false;
 }
 
@@ -2228,49 +2274,64 @@ function updStrikes(dt, P) {
   return false;
 }
 
-/* ---- sombra do avião (só dá para escapar freando) ---- */
+/* ---- avião caindo: um "?" mostra o que fazer ----
+   AMARELO = avião rápido demais: FREIE (S) para ele explodir na sua frente (freio forte, dá até para parar).
+   AZUL    = avião lento demais:  ACELERE (W) para passar por baixo dele antes de ele cair. */
+const PLANE_KINDS = {
+  fast: { T: 3.2, ex: 2.2, col: '#ffd21f', msg: 'AMARELO: avião RÁPIDO demais! FREIE (S) para ele explodir na sua frente!' },
+  slow: { T: 5.4, ex: 1.2, col: '#37b6ff', msg: 'AZUL: avião LENTO demais! ACELERE (W) para passar por baixo dele!' },
+};
 function spawnPlaneEv() {
-  const b = boss, T = 5.2, zc = cz - CRUISE * T;
+  const b = boss, kind = Math.random() < 0.5 ? 'fast' : 'slow', K = PLANE_KINDS[kind];
+  const zc = kind === 'fast' ? cz - CRUISE * K.T : cz - 224, z0 = kind === 'fast' ? zc - 230 : cz - 300;   // lento: ~14 m/s vindo na sua direção
   if (b.pe || b.strikes.length || b.bands.some((x) => Math.abs(x.z - zc) < 55)) return false;
   const root = new THREE.Group(), f = makeFire(3.4, 0.75);
   root.add(templates.plane.clone(true));
   f.position.set(0, 0.9, new THREE.Box3().setFromObject(templates.plane).getSize(new THREE.Vector3()).z / 2);
   root.add(f);
   root.rotation.y = Math.PI;
-  root.position.set(0, 75, zc - 230);
+  root.position.set(0, 75, z0);
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: planeShadowTex(), transparent: true, opacity: 0, depthWrite: false }));
   sh.rotation.x = -Math.PI / 2;
-  sh.position.set(0, 0.07, zc - 230);
+  sh.position.set(0, 0.07, z0);
   scene.add(root, sh);
-  b.pe = { T, t: 0, zc, z0: zc - 230, root, fire: f, sh, w: newWarn() };
+  b.pe = { kind, T: K.T, ex: K.ex, t: 0, zc, z0, root, fire: f, sh, w: newWarn('?', K.col) };
   sfx.whoosh(); sfx.beep();
-  say('SOMBRA DE AVIÃO! Freie (S) para ele cair na sua frente!', 4200);
+  say(K.msg, 4800);
   return true;
 }
 function updPlaneEv(dt, P) {
   const b = boss, pe = b.pe;
   if (!pe) return false;
+  const fast = pe.kind === 'fast';
   pe.t += dt;
-  const u = Math.min(1, pe.t / pe.T), z = pe.z0 + (pe.zc - pe.z0) * u, y = 3.2 + 72 * Math.pow(1 - u, 2.2);
+  const u = Math.min(1, pe.t / pe.T), z = pe.z0 + (pe.zc - pe.z0) * u, y = 3.2 + 72 * Math.pow(1 - u, pe.ex);
   pe.root.position.set(0, y, z);
   pe.root.rotation.x = 0.28 * (1 - u);
-  pe.fire.scale.z = 0.7 + Math.random() * 0.8;
+  pe.fire.scale.z = (fast ? 1.2 : 0.7) + Math.random() * 0.8;
   puff(0, y + 1, z - 3, 0x2a2a2a, 1.6, 1.6, 1);
   const sc = 11 + 13 * (1 - y / 75);
   pe.sh.position.set(0, 0.07, z);
   pe.sh.scale.set(sc, sc, 1);
   pe.sh.material.opacity = Math.min(0.78, Math.max(0, pe.t - 0.4) * 0.5);
-  placeWarn(pe.w, 0, 3, pe.zc);
+  placeWarn(pe.w, 0, y + 7, z);                      // o "?" acompanha o avião
   shake = Math.max(shake, u * u * 0.4);
   if (canHurt() && y < 9 && Math.abs(z - cz) < 6.5) { explode(P.x, P.y, cz); return true; }   // atropelou
   if (u >= 1) {
-    impactAt(0, pe.zc, 3, { life: 14 });             // a pista inteira vira cratera e fogo (dá para passar depois que apagar o impacto)
-    impactAt(-5.5, pe.zc - 5, 1.6, { life: 11 });
-    impactAt(5.5, pe.zc + 4, 1.6, { life: 11 });
+    const life = fast ? 9 : 7;
+    impactAt(0, pe.zc, 3, { life });                 // a pista inteira vira cratera e fogo
+    impactAt(-5.5, pe.zc - 5, 1.6, { life: life - 1 });
+    impactAt(5.5, pe.zc + 4, 1.6, { life: life - 1 });
+    b.zones.push({ x: 0, z: pe.zc, r: 10, exp: b.t + life + 1 });    // o fogo mata até apagar
     pulseWhite(0.5, 400);
     const dead = canHurt() && Math.abs(cz - pe.zc) < 10.5;
     scene.remove(pe.root, pe.sh); pe.w.remove(); b.pe = null;
     if (dead) { explode(P.x, P.y, cz); return true; }
+    if (fast) {                                      // freou a tempo: pode ficar parado até o fogo apagar
+      b.stopUntil = b.t + life + 1;
+      say('Fogo na pista! Espere apagar e segure W para voltar.', 3800);
+      later(life + 1, () => say('Pista livre! Acelere (W)!', 2200));
+    }
   }
   return false;
 }
@@ -2403,7 +2464,8 @@ function updateFight(dt) {
   if (b.sw > 0) { b.sw -= dt; if (b.sw <= 0) { finishHit(); if (b.stage !== 'fight') return; } }
 
   if (b.grace <= 0 && !b.air && b.sw <= 0) {
-    if (!b.pe) {
+    const calm = speed > 15 && b.t > b.stopUntil;     // parado/devagar por causa do fogo: nada novo cai na sua cabeça
+    if (!b.pe && calm) {
       if ((b.tStrike -= dt) <= 0) { b.tStrike = rnd(2.0, 3.6) / d; spawnStrikeWave(); }
       if ((b.tSign -= dt) <= 0) { b.tSign = rnd(3.0, 5.2) / Math.sqrt(d); spawnSigns(); }
       if ((b.tCroc -= dt) <= 0) { b.tCroc = rnd(10, 17) / Math.sqrt(d); spawnCroc(); }
@@ -2413,7 +2475,7 @@ function updateFight(dt) {
         if (cand.length) startDrop(pick(cand));
       }
     }
-    if ((b.tPlane -= dt) <= 0) b.tPlane = spawnPlaneEv() ? rnd(16, 26) / Math.sqrt(d) : 2;
+    if ((b.tPlane -= dt) <= 0) b.tPlane = (calm && speed >= 44 && spawnPlaneEv()) ? rnd(16, 26) / Math.sqrt(d) : 2;
     if (!b.hasGun && !b.item && (b.tGun -= dt) <= 0) { if (!spawnGunItem()) b.tGun = 3; }
     if (b.hasGun && !b.ramp && (b.tRamp -= dt) <= 0) { if (Math.random() < RAMP_CHANCE) spawnRamp(); else b.tRamp = rnd(...RAMP_REROLL); }
   }
