@@ -1421,6 +1421,28 @@ function setMusic(t) {
   curMusic = t;
   if (t) { t.currentTime = 0; t.play().catch(() => {}); }
 }
+
+/* ===== música de espera: toca waiting.mp3 enquanto QUALQUER anúncio estiver na tela e depois volta ao som normal ===== */
+const waitingMusic = new Audio('waiting.mp3');
+waitingMusic.loop = true;
+waitingMusic.volume = 0.6;
+(() => {
+  const adEl = document.getElementById('ad');
+  if (!adEl) return;
+  let showing = !adEl.classList.contains('hidden');
+  new MutationObserver(() => {
+    const now = !adEl.classList.contains('hidden');
+    if (now === showing) return;
+    showing = now;
+    if (now) {                                       // anúncio apareceu: pausa a música da fase e toca a de espera
+      if (curMusic) curMusic.pause();
+      waitingMusic.currentTime = 0;
+      waitingMusic.play().catch(() => {});
+    } else {                                         // anúncio acabou/foi pulado: a música da fase volta pelo resume()/revive()/start()
+      waitingMusic.pause();
+    }
+  }).observe(adEl, { attributes: true, attributeFilter: ['class'] });
+})();
 const setTint = (on) => tintEl.classList.toggle('on', on);
 function setFade(color, op, ms = 0) {              // tela branca/preta por cima do jogo
   fadeEl.style.transition = ms ? `opacity ${ms}ms linear` : 'none';
