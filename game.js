@@ -1444,9 +1444,9 @@ function updateParticles(dt) {
 
 /* ================= CHEFÃO (FASE 5) ================= */
 // Fluxo: fase 4 chega em casa -> avião inimigo bate na casa -> Leo e Henrique saem, ficam brancos, crescem e viram horizonte
-// -> luta (arma roxa + rampa + mira em infinito, 7 acertos) -> eles ficam vermelhos, encolhem e explodem -> casa real dourada -> fim.
+// -> luta (arma roxa + rampa + mira em infinito, 5 acertos) -> eles ficam vermelhos, encolhem e explodem -> casa real dourada -> fim.
 // A fase 5 escolhida no menu começa igual ao fim da fase 4 (avião pousando) e segue o mesmo caminho.
-const BOSS_HITS = 7, AIM_R = 65;
+const BOSS_HITS = 5, AIM_R = 65;
 /* ===== AJUSTE AQUI: raridade da arma e da rampa (tempos em segundos) ===== */
 const GUN_FIRST = [10, 20];        // quando aparece a PRIMEIRA arma (contando depois dos 2,5s iniciais)
 const GUN_AFTER_USE = [22, 30];    // espera para a próxima arma depois de acertar, errar ou cair sem atirar
