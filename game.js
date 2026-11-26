@@ -4,22 +4,22 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 
 /* ================= CONFIG ================= */
 const LANES = [-3.4, 0, 3.4];                                   // estrada: 3 faixas
-const LANES9 = Array.from({ length: 9 }, (_, i) => (i - 4) * 3); // cÃ©u: 9 filas (o aviÃ£o ocupa 3)
+const LANES9 = Array.from({ length: 9 }, (_, i) => (i - 4) * 3); // céu: 9 filas (o avião ocupa 3)
 const ALT = 24;                                                  // altitude de voo
 const LEVELS = {
   1: { finish: 3000, cruise: 24, min: 8,  max: 40, obsGap: [30, 60], missile: [14, 26], enemy: null },
   2: { finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [24, 48], missile: [11, 20], enemy: [2.4, 4.2], enemySpeed: [9, 15] },
-  3: { finish: 3000, cruise: 30, min: 14, max: 46, obsGap: [26, 52], missile: [9999, 9999], enemy: null, boat: true },   // barco + jacarÃ©
+  3: { finish: 3000, cruise: 30, min: 14, max: 46, obsGap: [26, 52], missile: [9999, 9999], enemy: null, boat: true },   // barco + jacaré
   4: { finish: 3000, cruise: 38, min: 24, max: 54, obsGap: [48, 75], missile: [24, 36], warnT: 2.4, enemy: null, plane: true, night: true },
-  // fase 5 (chefÃ£o): comeÃ§a igual ao fim da fase 4 (aviÃ£o pousando) e segue para a cena do aviÃ£o inimigo e a luta (BOSS_LV)
+  // fase 5 (chefão): começa igual ao fim da fase 4 (avião pousando) e segue para a cena do avião inimigo e a luta (BOSS_LV)
   5: { finish: 3000, cruise: 38, min: 24, max: 54, obsGap: [48, 75], missile: [9999, 9999], warnT: 2.4, enemy: null, plane: true, night: true, bossIntro: true },
 };
-// a luta em si: sÃ³ estrada, noite vermelha, um pouco mais rÃ¡pida
+// a luta em si: só estrada, noite vermelha, um pouco mais rápida
 const BOSS_LV = { finish: 1e9, cruise: 46, min: 30, max: 64, obsGap: [40, 60], missile: [9999, 9999], enemy: null, night: true, red: true, bossFight: true };
 let level = 1, LV = LEVELS[1];
 let FINISH = 3000, STOP_Z = -3016, CRUISE = 24, MIN_SPEED = 8, MAX_SPEED = 40, LAND = 95;
 
-// size = tamanho alvo (maior dimensÃ£o, ou altura se byY). rot = giro em Y caso o modelo venha virado.
+// size = tamanho alvo (maior dimensão, ou altura se byY). rot = giro em Y caso o modelo venha virado.
 const MODELS = {
   car:      { dir: 'fiat-uno', size: 4.2, rot: -Math.PI / 2 },
   plane:    { dir: 'plane',    size: 9,   rot: Math.PI },            // 9 = envergadura aproximada de 3 filas
@@ -28,13 +28,13 @@ const MODELS = {
   tree:     { dir: 'tree',     size: 7,   rot: 0, byY: true },
   rock:     { dir: 'rock',     size: 2.6, rot: 0 },
   house:    { dir: 'house',    file: 'model_house', noTex: true, size: 18, rot: 0 },
-  // align: o cÃ³digo gira o modelo sozinho para o comprimento ficar no eixo Z e a ponta certa apontar para a frente
-  // ('narrow' = proa mais estreita na frente; 'wide' = cabeÃ§a mais larga na frente). Se ficar de costas, use flip: true.
-  boat:      { dir: 'boat',      size: 6.5, rot: 0, align: 'narrow', flip: true, noTex: true },   // noTex: cor Ãºnica (branco); flip: vira 180Â°
+  // align: o código gira o modelo sozinho para o comprimento ficar no eixo Z e a ponta certa apontar para a frente
+  // ('narrow' = proa mais estreita na frente; 'wide' = cabeça mais larga na frente). Se ficar de costas, use flip: true.
+  boat:      { dir: 'boat',      size: 6.5, rot: 0, align: 'narrow', flip: true, noTex: true },   // noTex: cor única (branco); flip: vira 180°
   crocodile: { dir: 'crocodile', size: 8,   rot: 0, align: 'wide' },
   crate:     { dir: 'crate',     size: 2.4, rot: 0 },
 };
-// Alunos: sem .png vira quadrado colorido (henrique azul, leonardo vermelho). .mp3 Ã© opcional.
+// Alunos: sem .png vira quadrado colorido (henrique azul, leonardo vermelho). .mp3 é opcional.
 const students = { henrique: { color: 0x2a5bff }, leonardo: { color: 0xe0212b } };
 
 const FALLBACK_COLOR = { capybara: 0x8b5a2b, house: 0xb5533c, chicken: 0xf2f2f2, tree: 0x2f7a32, rock: 0x808080, car: 0xd8d8d8, plane: 0xc9ccd4, boat: 0xf2f2f2, crocodile: 0x3d7a3a, crate: 0x9c6b30 };
@@ -59,7 +59,7 @@ function fixMaterials() {
 /* ================= CENA ================= */
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.localClippingEnabled = true;   // usado para mostrar sÃ³ a cabeÃ§a do jacarÃ©
+renderer.localClippingEnabled = true;   // usado para mostrar só a cabeça do jacaré
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const FOG = 0xbfdcff;
@@ -83,7 +83,7 @@ const templates = {};
 const texLoader = new THREE.TextureLoader();
 let skyTex = null, grassTex = null, ground, road, music, loadPromise, stars, streaks, headlight;
 let roadTex = null, water = null, deepPlane = null, snow = null, snowBase = null, slabs = [];
-let waterY = 0, waveBase = 1, waveAmp = 1, waveT = 0, uw = false;   // Ã¡gua, ondas e modo 'debaixo d'Ã¡gua'
+let waterY = 0, waveBase = 1, waveAmp = 1, waveT = 0, uw = false;   // água, ondas e modo 'debaixo d'água'
 
 function loadTex(url) {
   return new Promise((res) => texLoader.load(url, (t) => { t.colorSpace = THREE.SRGBColorSpace; res(t); }, undefined, () => res(null)));
@@ -121,7 +121,7 @@ function alignObj(obj, cfg) {
   let flip = cfg.align === 'narrow' ? wNeg > wPos : wNeg < wPos;
   if (cfg.flip) flip = !flip;
   if (flip) obj.rotation.y += Math.PI;
-  console.log(`[GTAlder] ${cfg.dir}: alinhado (virou 180Â°: ${flip ? 'sim' : 'nÃ£o'}). Se estiver de costas, ponha flip: true em MODELS.`);
+  console.log(`[GTAlder] ${cfg.dir}: alinhado (virou 180°: ${flip ? 'sim' : 'não'}). Se estiver de costas, ponha flip: true em MODELS.`);
 }
 
 const HIT = {}; // hitbox real de cada modelo
@@ -142,7 +142,7 @@ function loadModel(key) {
       resolve();
     };
     const fallback = (err) => {
-      console.warn(`Modelo "${key}" nÃ£o carregou, usando caixa.`, err);
+      console.warn(`Modelo "${key}" não carregou, usando caixa.`, err);
       done(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 2), new THREE.MeshLambertMaterial({ color: 0xff00ff })));
     };
     const onMtl = (mats) => {
@@ -179,7 +179,7 @@ function loadAssets(onProgress = () => {}) {
     ...keys.map((k) => tick(loadModel(k))),
     ...names.map((nm) => tick(loadTex(`students/${nm}/${nm}.png`).then((t) => { students[nm].tex = t; }))),
   ]).then(() => {
-    names.forEach((nm) => {                       // .mp3 opcional: sÃ³ vale se carregar
+    names.forEach((nm) => {                       // .mp3 opcional: só vale se carregar
       const a = new Audio(`students/${nm}/${nm}.mp3`);
       a.preload = 'auto'; a.volume = 0.85;
       a.addEventListener('canplaythrough', () => { students[nm].audio = a; }, { once: true });
@@ -225,7 +225,7 @@ function loadAssets(onProgress = () => {}) {
     music = new Audio('music.mp3?v=2');
     music.loop = true;
     music.volume = 0.55;
-    bossMusic = new Audio('boss.mp3');               // mÃºsica do chefÃ£o (fase 5)
+    bossMusic = new Audio('boss.mp3');               // música do chefão (fase 5)
     bossMusic.loop = true;
     bossMusic.volume = 0.6;
   });
@@ -260,8 +260,8 @@ function buildWorld(gt) {
   buildWater();
 }
 
-/* ---------- ÃGUA (fases 3 e 4) ---------- */
-// cada onda: [dir x, dir z, comprimento, amplitude]. A mesma funÃ§Ã£o roda na GPU (malha) e na CPU (barco/caixas).
+/* ---------- ÁGUA (fases 3 e 4) ---------- */
+// cada onda: [dir x, dir z, comprimento, amplitude]. A mesma função roda na GPU (malha) e na CPU (barco/caixas).
 const WV = [[1, 0.25, 52, 0.7], [0.45, 1, 31, 0.42], [-0.7, 0.7, 17, 0.2], [0.25, -1, 9.5, 0.1]].map(([dx, dz, l, a]) => {
   const n = Math.hypot(dx, dz), k = (2 * Math.PI) / l;
   return { dx: dx / n, dz: dz / n, k, a, w: Math.sqrt(9.81 * k) * 0.85 };
@@ -350,7 +350,7 @@ function buildWater() {
   water.frustumCulled = false; water.renderOrder = 2; water.visible = false;
   scene.add(water);
 
-  deepPlane = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ color: 0x06335c }));   // fundo: sÃ³ azul
+  deepPlane = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ color: 0x06335c }));   // fundo: só azul
   deepPlane.rotation.x = -Math.PI / 2; deepPlane.visible = false;
   scene.add(deepPlane);
 
@@ -384,7 +384,7 @@ function updateWater() {
   if (snow.visible) updateSnow(c.x, c.z);
 }
 
-/* paralelepÃ­pedos (pista / ilha) com profundidade grande: sÃ³ o topo sai da Ã¡gua */
+/* paralelepípedos (pista / ilha) com profundidade grande: só o topo sai da água */
 function addSlab(kind, zA, zB, w, top) {
   const len = Math.abs(zA - zB), zc = (zA + zB) / 2, isRoad = kind === 'road';
   const baseTex = isRoad ? roadTex : grassTex;
@@ -404,8 +404,8 @@ function buildSlabs() {
   if (LV.plane) {
     const hz = STOP_Z - 284;                                  // casa: longe, depois da floresta
     addSlab('road', 50, -170, 10.2, 0.04);                    // pista de decolagem
-    addSlab('land', STOP_Z - 70, hz - 200, 600, 0);           // terra firme: a Ã¡gua acaba na margem
-    addSlab('road', STOP_Z + 260, hz - 10, 10.2, 0.04);       // pista de pouso (sobre a Ã¡gua) -> estrada atÃ© a casa
+    addSlab('land', STOP_Z - 70, hz - 200, 600, 0);           // terra firme: a água acaba na margem
+    addSlab('road', STOP_Z + 260, hz - 10, 10.2, 0.04);       // pista de pouso (sobre a água) -> estrada até a casa
   } else if (LV.boat) {
     addSlab('land', STOP_Z - 8, STOP_Z - 78, 110, 1.6);       // ilha da chegada
   }
@@ -431,7 +431,7 @@ function setUnderwater(on) {
 }
 
 function setNight(on) {
-  const red = on && !!LV.red;                       // chefÃ£o: noite avermelhada
+  const red = on && !!LV.red;                       // chefão: noite avermelhada
   const sky = red ? 0x35080d : 0x070b1c;
   scene.fog.color.setHex(on ? sky : (LV.boat ? 0xa9d9ec : FOG));
   scene.fog.near = on ? 40 : 60; scene.fog.far = on ? 180 : 160;
@@ -447,7 +447,7 @@ function setNight(on) {
   stars.material.color.setHex(red ? 0xffa090 : 0xffffff);
 }
 
-/* ================= ÃUDIO ================= */
+/* ================= ÁUDIO ================= */
 let AC, eng = null;
 function ac() {
   if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -497,7 +497,7 @@ const sfx = {
 };
 function playStudent(nm) { const a = students[nm].audio; if (a) { a.currentTime = 0; a.playbackRate = 1; a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true; a.volume = 0.85; a.play().catch(() => {}); } }
 
-// Motor do carro (baixo, mas audÃ­vel) e turbina do aviÃ£o
+// Motor do carro (baixo, mas audível) e turbina do avião
 function setEngine(type) {
   stopEngine();
   if (!type) return;
@@ -559,7 +559,7 @@ function buildGun() {
   return g;
 }
 
-function makeFire(len = 2.4, r = 0.45) {            // chama apontando para +Z (para trÃ¡s)
+function makeFire(len = 2.4, r = 0.45) {            // chama apontando para +Z (para trás)
   const g = new THREE.Group();
   [[r, len, 0xff5a1a], [r * 0.55, len * 0.62, 0xffe066]].forEach(([rr, l, c]) => {
     const m = new THREE.Mesh(new THREE.ConeGeometry(rr, l, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9 }));
@@ -570,7 +570,7 @@ function makeFire(len = 2.4, r = 0.45) {            // chama apontando para +Z (
 }
 
 const unitPlane = new THREE.PlaneGeometry(1, 1);
-function makeStudent(nm, w) {                        // altura automÃ¡tica pela proporÃ§Ã£o da imagem
+function makeStudent(nm, w) {                        // altura automática pela proporção da imagem
   const st = students[nm];
   const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, alphaTest: 0.05 });
   let h = w;
@@ -637,7 +637,7 @@ function start(lv = 1, opts = {}) {
   clearAll();
   state = 'playing'; pu = null; coins = 0; invuln = 0; revived = false;
   speed = CRUISE; cz = 0; finishing = false; endTimer = 0; beepT = 0; deadT = 0;
-  if (LV.bossIntro) cz = STOP_Z + LAND + 25;       // fase 5: jÃ¡ comeÃ§a chegando para o pouso
+  if (LV.bossIntro) cz = STOP_Z + LAND + 25;       // fase 5: já começa chegando para o pouso
   nextObs = -120; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
   adT = rnd(12, 25); nextEnemy = 3; gunCd = 0; gunFlash = 0; ammo = MAG; reloading = false; nextPU = rnd(18, 35); safe9 = 4; coinT = 0;
   mode = LV.plane ? 'plane' : LV.boat ? 'boat' : 'car';
@@ -655,7 +655,7 @@ function start(lv = 1, opts = {}) {
   houseObj.position.set(0, LV.boat ? 1.6 : 0, LV.boat ? STOP_Z - 43 : (LV.plane ? STOP_Z - 284 : -(FINISH + 36)));
   scene.add(houseObj);
   intro = null; outro = null;
-  if (LV.plane) {                                   // comeÃ§a no chÃ£o: decolagem
+  if (LV.plane) {                                   // começa no chão: decolagem
     if (!LV.bossIntro) { intro = { t: 0 }; speed = 18; }
     const ph = new THREE.Box3().setFromObject(templates.plane).getSize(new THREE.Vector3()).z / 2;
     parkedUno = templates.car.clone(true);          // Fiat Uno esperando no fim da pista
@@ -666,15 +666,15 @@ function start(lv = 1, opts = {}) {
   hud.warn.classList.add('hidden');
   hud.hint.classList.add('hidden');
   hud.ammo.classList.add('hidden');
-  if (lv === 2) say('FASE 2: ESPAÃ‡O para atirar nos alunos!', 6000);
-  if (lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. NÃ£o deixe o jacarÃ© te alcanÃ§ar!', 7000);
-  if (lv === 4) say('FASE 4: decolando! De noite, vocÃª Ã© o aviÃ£o. Ocupa 3 filas, desvie!', 6000);
-  if (lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃƒO! Pouse e chegue em casa...', 5000);
+  if (lv === 2) say('FASE 2: ESPAÇO para atirar nos alunos!', 6000);
+  if (lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. Não deixe o jacaré te alcançar!', 7000);
+  if (lv === 4) say('FASE 4: decolando! De noite, você é o avião. Ocupa 3 filas, desvie!', 6000);
+  if (lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃO! Pouse e chegue em casa...', 5000);
   camSnap = true;
   engineForMode();
   setMusic(music);
   hud.bar.style.background = '';
-  if (lv === 5 && opts.retry && bossReached) {      // morreu no chefÃ£o: volta direto para a luta (sem repetir a cena)
+  if (lv === 5 && opts.retry && bossReached) {      // morreu no chefão: volta direto para a luta (sem repetir a cena)
     boss = newBoss();
     boss.stu = buildBossStudents();
     boss.stu.forEach((s) => scene.add(s.m));
@@ -704,7 +704,7 @@ function addObstacle(kind, l, z, arr, fire, behavior = 'still', vz = 0) {
   const root = new THREE.Group();
   root.add(templates[kind].clone(true));
   let f = null;
-  if (fire) { f = makeFire(); f.position.set(0, 0.9, HIT[kind].hd + 0.2); root.add(f); }   // propulsor atrÃ¡s
+  if (fire) { f = makeFire(); f.position.set(0, 0.9, HIT[kind].hd + 0.2); root.add(f); }   // propulsor atrás
   const y = fire ? ALT : 0;
   root.position.set(arr[l], y, z);
   scene.add(root);
@@ -729,7 +729,7 @@ function spawnObstacle() {                         // estrada (fases 1 e 2)
   }
 }
 
-function spawnRow9() {                             // cÃ©u (fase 3): sempre existe uma janela de 5 filas livres (dÃ¡ folga de 1 fila)
+function spawnRow9() {                             // céu (fase 3): sempre existe uma janela de 5 filas livres (dá folga de 1 fila)
   safe9 = Math.max(1, Math.min(7, safe9 + pick([-1, -1, 0, 0, 0, 1, 1])));
   const free = [];
   for (let l = 0; l < 9; l++) if (Math.abs(l - safe9) > 2) free.push(l);
@@ -740,7 +740,7 @@ function spawnRow9() {                             // cÃ©u (fase 3): sempre ex
   }
 }
 
-function spawnPUField() {                          // obstÃ¡culos no chÃ£o, esperando o pouso do aviÃ£o
+function spawnPUField() {                          // obstáculos no chão, esperando o pouso do avião
   for (let z = cz - 175; z > cz - 250; z -= rnd(12, 20)) {
     const l = Math.floor(Math.random() * 3);
     addObstacle(pick(['chicken', 'capybara', 'tree', 'chicken']), l, z, LANES, false);
@@ -820,24 +820,24 @@ function explode(x, y, z) {
   flash = new THREE.PointLight(0xff8800, 80, 40);
   flash.position.set(x, y + 2, z);
   scene.add(flash);
-  if (LV.bossFight) {                               // chefÃ£o: sem alunos correndo; a tela escurece e aparece a mensagem
+  if (LV.bossFight) {                               // chefão: sem alunos correndo; a tela escurece e aparece a mensagem
     deadShown = true; endTimer = 2.2; deadInfo.boss = true;
     aimEl.classList.add('hidden');
     document.querySelectorAll('.bwarn').forEach((e) => (e.style.display = 'none'));
   }
 }
 
-function showStudents() {                           // Leo e Henrique vÃªm correndo do horizonte e param atrÃ¡s de vocÃª
+function showStudents() {                           // Leo e Henrique vêm correndo do horizonte e param atrás de você
   deadShown = true;
   const { x, y, z, plane, boat } = deadInfo;
   [['leonardo', -3], ['henrique', 3]].forEach(([nm, dx]) => {
     const m = makeStudent(nm, 4.6);
-    const h = m.userData.h, base = boat ? -1.5 - h : y + (plane ? 1.4 : 0);   // no barco: eles vÃªm nadando, embaixo d'Ã¡gua
+    const h = m.userData.h, base = boat ? -1.5 - h : y + (plane ? 1.4 : 0);   // no barco: eles vêm nadando, embaixo d'água
     m.position.set(x + dx, base + h / 2, z - 85 - (dx > 0 ? 6 : 0));
     m.userData.run = { tz: z + 5.5, base, h };
     scene.add(m); deadSprites.push(m);
     playStudent(nm);
-    if (plane) {                                    // no aviÃ£o: fogo saindo de baixo
+    if (plane) {                                    // no avião: fogo saindo de baixo
       const w = new THREE.Group(), f = makeFire(1.8, 0.4);
       w.rotation.x = Math.PI / 2;
       w.add(f); w.userData.f = f; w.userData.owner = m;
@@ -879,7 +879,7 @@ function updateBullets(dt) {
   }
 }
 
-/* ================= POWER-UP DO AVIÃƒO ================= */
+/* ================= POWER-UP DO AVIÃO ================= */
 function spawnPUItem() {
   const g = new THREE.Group(), inner = new THREE.Group();
   const p = templates.plane.clone(true);
@@ -904,7 +904,7 @@ function startPU() {
   if (missile) { scene.remove(missile.mesh); missile = null; }
   warn = null; hud.warn.classList.add('hidden');
   sfx.power();
-  say('AVIÃƒO! NinguÃ©m te segura!', 4000);
+  say('AVIÃO! Ninguém te segura!', 4000);
 }
 
 function endPU() {
@@ -919,7 +919,7 @@ function endPU() {
   invuln = 2;
 }
 
-function smash(x, z) {                              // aviÃ£o no chÃ£o destrÃ³i tudo que encosta
+function smash(x, z) {                              // avião no chão destrói tudo que encosta
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const o = obstacles[i];
     if (Math.abs(o.x - x) < 5.5 && Math.abs(o.z - z) < 4.5) { burst(o.x, 1, o.z, [0xff7700, 0xffdd33, 0x666666], 34); noise(0.3, 0.4, 1400); tone(140, 0.3, 'sawtooth', 0.15, 40); scene.remove(o.mesh); obstacles.splice(i, 1); }
@@ -941,19 +941,19 @@ function updatePU(dt) {
     const k = Math.min(1, pu.t / 3.5);
     P.y = ALT * (1 - k * k);
     if (pu.t >= 3.5) { pu.phase = 'blink'; pu.t = 0; P.y = 0; }
-  } else {                                           // blink: pisca atÃ© virar carro de novo
+  } else {                                           // blink: pisca até virar carro de novo
     planeModel.visible = Math.floor(pu.t * 8) % 2 === 0;
     if (pu.t >= 2.2) { endPU(); return; }
   }
   if (P.y < 4) smash(P.x, cz);
-  if (pu.phase !== 'blink') {                        // a fase fica mais longa enquanto vocÃª voa
+  if (pu.phase !== 'blink') {                        // a fase fica mais longa enquanto você voa
     FINISH += speed * dt * 1.3;
     STOP_Z = -(FINISH + 16);
     houseObj.position.z = -(FINISH + 36);
   }
 }
 
-/* ================= ANÃšNCIOS ================= */
+/* ================= ANÚNCIOS ================= */
 function pauseForAd() {
   state = 'paused';
   stopEngine();
@@ -994,7 +994,7 @@ function revive() {
   camSnap = true;
   engineForMode();
   if (curMusic) curMusic.play().catch(() => {});
-  say('VocÃª reviveu! InvencÃ­vel por 10s', 3500);
+  say('Você reviveu! Invencível por 10s', 3500);
 }
 
 function win() {
@@ -1005,7 +1005,7 @@ function win() {
 }
 
 /* ================= FINAL DA FASE 3 ================= */
-function startOutro() {                             // aviÃ£o parou na frente do Fiat Uno
+function startOutro() {                             // avião parou na frente do Fiat Uno
   stopEngine();
   outro = { phase: 'wait', t: 0, unoZ: parkedUno.position.z, endZ: houseObj.position.z + 15 };
 }
@@ -1021,7 +1021,7 @@ function updateOutro(dt) {
       cz = outro.unoZ; P.set(0, 0, cz); speed = 0;
       setEngine('car');
       outro.phase = 'drive'; outro.t = 0;
-      say('Agora Ã© sÃ³ chegar em casa...', 4000);
+      say('Agora é só chegar em casa...', 4000);
     }
   } else if (outro.phase === 'drive') {
     const dist = cz - outro.endZ;
@@ -1031,7 +1031,7 @@ function updateOutro(dt) {
     if (dist <= 0.3) { speed = 0; stopEngine(); outro.phase = 'end'; outro.t = 0; }
   } else if (outro.phase === 'end' && outro.t >= 1.2) {
     outro.phase = 'done';
-    startBossCut();                                 // no lugar de acabar o jogo: o aviÃ£o inimigo bate na casa
+    startBossCut();                                 // no lugar de acabar o jogo: o avião inimigo bate na casa
   }
   hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h';
 }
@@ -1040,9 +1040,9 @@ function updateOutro(dt) {
 function changeLane(d) {
   if (state !== 'playing' || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
   const air9 = mode === 'plane';
-  const n = Math.max(air9 ? 1 : 0, Math.min(air9 ? 7 : 2, lane + d));   // aviÃ£o: centro entre 1 e 7 (ocupa 3 filas)
+  const n = Math.max(air9 ? 1 : 0, Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
   if (n !== lane) {
-    if (boss && boss.stage === 'fight') { boss.drift = { t: 0, dir: Math.sign(n - lane) }; skidSound(); }   // curva no chefÃ£o: carro de lado + fumaÃ§a + som de drift
+    if (boss && boss.stage === 'fight') { boss.drift = { t: 0, dir: Math.sign(n - lane) }; skidSound(); }   // curva no chefão: carro de lado + fumaça + som de drift
     lane = n; sfx.lane();
   }
 }
@@ -1057,7 +1057,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
-/* ================= FASE 3: BARCO + JACARÃ‰ ================= */
+/* ================= FASE 3: BARCO + JACARÉ ================= */
 function spawnCrates() {
   const n = 1 + (Math.random() < 0.4 ? 1 : 0) + (Math.random() < 0.2 ? 1 : 0), z0 = cz - 175;
   for (let i = 0; i < n; i++) {
@@ -1070,12 +1070,12 @@ function spawnCrates() {
   }
 }
 
-/* ---- jacarÃ©s nadando embaixo do aviÃ£o (fase 4); o modelo jÃ¡ nasce de cabeÃ§a para -Z, entÃ£o basta girar no Y ---- */
+/* ---- jacarés nadando embaixo do avião (fase 4); o modelo já nasce de cabeça para -Z, então basta girar no Y ---- */
 let waterCrocs = [];
 function placeWaterCroc(c, init) {
   c.x = (Math.random() < 0.5 ? -1 : 1) * rnd(6, 55);
   c.z = init ? cz + 30 - rnd(0, 260) : cz - rnd(150, 260);
-  c.th = rnd(0, Math.PI * 2);                         // direÃ§Ã£o do nado (a cabeÃ§a aponta para ela)
+  c.th = rnd(0, Math.PI * 2);                         // direção do nado (a cabeça aponta para ela)
   const v = rnd(3, 8);
   c.vx = -Math.sin(c.th) * v; c.vz = -Math.cos(c.th) * v;
   c.ph = rnd(0, 6.28);
@@ -1122,7 +1122,7 @@ function updateCroc(dt) {
   if (c.vis < 0.03) { crocModel.visible = false; return; }
   crocModel.visible = true;
   const g = c.gap;
-  // estÃ¡gio 2: sÃ³ a cabeÃ§a (corpo cortado pelo plano de clip); estÃ¡gio 3: quase inteiro, colado no barco
+  // estágio 2: só a cabeça (corpo cortado pelo plano de clip); estágio 3: quase inteiro, colado no barco
   const dzHead = g > 15 ? 4.5 + ((Math.min(g, 28) - 15) / 13) * 5 : 3.4 + ((Math.max(g, 3) - 3) / 12) * 1.1;
   c.x += (carObj.position.x - c.x) * Math.min(1, 3 * dt);
   const zc = cz + dzHead + L / 2;
@@ -1151,7 +1151,7 @@ function updateBoat(dt) {
   }
   cz -= speed * dt;
 
-  // ---- direÃ§Ã£o livre (A/D) ----
+  // ---- direção livre (A/D) ----
   bs.vx += (((kr ? 1 : 0) - (kl ? 1 : 0)) * 11 - bs.vx) * Math.min(1, 5 * dt);
   P.x = Math.max(-14.5, Math.min(14.5, P.x + bs.vx * dt));
   P.z = cz;
@@ -1185,14 +1185,14 @@ function updateBoat(dt) {
     if (invuln <= 0 && Math.abs(o.z - cz) < 3.0 && Math.abs(o.x - P.x) < 2.6) {
       burst(o.x, o.mesh.position.y + 1, o.z, [0x9c6b30, 0xd9a35b, 0x5a3a18, 0xffffff], 30);
       sfx.crate();
-      bs.slow = 2.5; bs.floorT = 7; bs.floor = croc.gap > 20 ? 8 : 0;   // 1 caixa: o jacarÃ© chega colado (gap 8), mas nÃ£o mata; 2 seguidas matam
+      bs.slow = 2.5; bs.floorT = 7; bs.floor = croc.gap > 20 ? 8 : 0;   // 1 caixa: o jacaré chega colado (gap 8), mas não mata; 2 seguidas matam
       speed = Math.min(speed, 9);
       shake = 0.7;
       scene.remove(o.mesh); obstacles.splice(i, 1);
     }
   }
 
-  // ---- jacarÃ©: 1 = longe (invisÃ­vel) | 2 = sÃ³ a cabeÃ§a | 3 = quase inteiro | colou = explode ----
+  // ---- jacaré: 1 = longe (invisível) | 2 = só a cabeça | 3 = quase inteiro | colou = explode ----
   const crocV = 28 + 2.5 * Math.sin(waveT * 0.37);
   if (finishing) croc.gap = Math.min(44, croc.gap + 12 * dt);       // na reta final ele desiste
   else croc.gap = Math.min(44, croc.gap + (speed - crocV) * dt);
@@ -1204,7 +1204,7 @@ function updateBoat(dt) {
   if (croc.gap <= 3 && !finishing) return explode(P.x, P.y, cz);
   updateCroc(dt);
 
-  // ---- anÃºncio aleatÃ³rio ----
+  // ---- anúncio aleatório ----
   adT -= dt;
   if (adT <= 0 && !finishing && rem > 400 && st < 3) { pauseForAd(); return; }
 
@@ -1212,7 +1212,7 @@ function updateBoat(dt) {
 
   // ---- HUD ----
   hud.ammo.classList.remove('hidden');
-  hud.ammo.textContent = st === 1 ? 'JacarÃ©: longe' : st === 2 ? 'JacarÃ©: se aproximando!' : 'JacarÃ©: PERTO!';
+  hud.ammo.textContent = st === 1 ? 'Jacaré: longe' : st === 2 ? 'Jacaré: se aproximando!' : 'Jacaré: PERTO!';
   hud.ammo.classList.toggle('empty', st === 3);
   hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h';
   hud.bar.style.width = Math.max(0, Math.min(1, -cz / (FINISH + 16))) * 100 + '%';
@@ -1254,7 +1254,7 @@ function update(dt) {
   }
   cz -= speed * dt;
 
-  // ---- posiÃ§Ã£o do jogador ----
+  // ---- posição do jogador ----
   const centered = (pu && pu.phase !== 'air') || (finishing && plane);
   const tx = centered ? 0 : arr[lane];
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
@@ -1280,7 +1280,7 @@ function update(dt) {
 
   // ---- spawns ----
   if (!pu && !intro && !finishing && rem > LAND + 45) {
-    if (cz - 175 < nextObs - 80) nextObs = cz - 175;      // ressincroniza (ex.: depois do voo) para nÃ£o empilhar obstÃ¡culos
+    if (cz - 175 < nextObs - 80) nextObs = cz - 175;      // ressincroniza (ex.: depois do voo) para não empilhar obstáculos
     while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
     if (nextObs > cz - 175) nextObs = cz - 175 - rnd(...LV.obsGap);
   }
@@ -1290,7 +1290,7 @@ function update(dt) {
     for (let i = scenery.length - 1; i >= 0; i--) if (scenery[i].z > cz + 30) { scene.remove(scenery[i].mesh); scenery.splice(i, 1); }
   }
 
-  // ---- obstÃ¡culos ----
+  // ---- obstáculos ----
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const o = obstacles[i];
     o.z += o.vz * dt;
@@ -1309,7 +1309,7 @@ function update(dt) {
     }
   }
 
-  // ---- mÃ­ssil ----
+  // ---- míssil ----
   if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
   if (warn) {
     warn.t += dt; beepT -= dt;
@@ -1328,7 +1328,7 @@ function update(dt) {
     if (missile && missile.z > cz + 25) { scene.remove(missile.mesh); missile = null; }
   }
 
-  // ---- power-up (item no chÃ£o) ----
+  // ---- power-up (item no chão) ----
   if (!pu && mode === 'car' && !LV.plane && !finishing && rem > 700 && !puItem && !warn && !missile && (nextPU -= dt) <= 0) spawnPUItem();
   if (puItem) {
     puItem.t += dt;
@@ -1338,7 +1338,7 @@ function update(dt) {
     else if (puItem.mesh.position.z > cz + 15) { scene.remove(puItem.mesh); puItem = null; nextPU = rnd(25, 45); }
   }
 
-  // ---- moedas (cÃ©u do power-up) ----
+  // ---- moedas (céu do power-up) ----
   if (pu && pu.phase === 'air' && (coinT -= dt) <= 0) {
     coinT = rnd(0.6, 1.2);
     const l = Math.floor(Math.random() * 9);
@@ -1356,7 +1356,7 @@ function update(dt) {
     else if (c.position.z > cz + 15) { scene.remove(c); coinsArr.splice(i, 1); }
   }
 
-  // ---- anÃºncio aleatÃ³rio (sÃ³ em momentos seguros) ----
+  // ---- anúncio aleatório (só em momentos seguros) ----
   adT -= dt;
   if (adT <= 0 && !pu && !intro && !warn && !missile && !finishing && rem > 400) { pauseForAd(); return; }
 
@@ -1368,7 +1368,7 @@ function update(dt) {
     hud.ammo.classList.remove('hidden');
     hud.ammo.textContent = reloading
       ? `Recarregando... ${Math.max(0, gunCd).toFixed(1)}s`
-      : `MuniÃ§Ã£o: ${ammo}/${MAG}` + (gunCd > 0 ? `  Â·  ${gunCd.toFixed(1)}s` : '');
+      : `Munição: ${ammo}/${MAG}` + (gunCd > 0 ? `  ·  ${gunCd.toFixed(1)}s` : '');
     hud.ammo.classList.toggle('empty', reloading);
     if (gunFlash > 0) gunFlash -= dt;
     gun.userData.flash.visible = gunFlash > 0;
@@ -1387,7 +1387,7 @@ function update(dt) {
   updateParticles(dt);
 
   // ---- HUD ----
-  hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h' + (coins ? `  Â·  ${coins} moedas` : '');
+  hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h' + (coins ? `  ·  ${coins} moedas` : '');
   hud.bar.style.width = Math.max(0, Math.min(1, -cz / (FINISH + 16))) * 100 + '%';
   hud.dist.textContent = Math.max(0, (FINISH + 16 + cz) / 1000).toFixed(1) + ' km';
 }
@@ -1404,18 +1404,18 @@ function updateParticles(dt) {
   if (flash) flash.intensity *= 0.9;
 }
 
-/* ================= CHEFÃƒO (FASE 5) ================= */
-// Fluxo: fase 4 chega em casa -> aviÃ£o inimigo bate na casa -> Leo e Henrique saem, ficam brancos, crescem e viram horizonte
+/* ================= CHEFÃO (FASE 5) ================= */
+// Fluxo: fase 4 chega em casa -> avião inimigo bate na casa -> Leo e Henrique saem, ficam brancos, crescem e viram horizonte
 // -> luta (arma roxa + rampa + mira em infinito, 7 acertos) -> eles ficam vermelhos, encolhem e explodem -> casa real dourada -> fim.
-// A fase 5 escolhida no menu comeÃ§a igual ao fim da fase 4 (aviÃ£o pousando) e segue o mesmo caminho.
+// A fase 5 escolhida no menu começa igual ao fim da fase 4 (avião pousando) e segue o mesmo caminho.
 const BOSS_HITS = 7, AIM_R = 65;
 /* ===== AJUSTE AQUI: raridade da arma e da rampa (tempos em segundos) ===== */
 const GUN_FIRST = [10, 20];        // quando aparece a PRIMEIRA arma (contando depois dos 2,5s iniciais)
-const GUN_AFTER_USE = [22, 30];    // espera para a prÃ³xima arma depois de acertar, errar ou cair sem atirar
-const GUN_MISSED = [10, 30];       // espera se vocÃª deixar a arma passar sem pegar
+const GUN_AFTER_USE = [22, 30];    // espera para a próxima arma depois de acertar, errar ou cair sem atirar
+const GUN_MISSED = [10, 30];       // espera se você deixar a arma passar sem pegar
 const RAMP_CHANCE = 0.5;           // chance (0 a 1) da rampa aparecer a cada sorteio depois de pegar a arma
-const RAMP_REROLL = [5, 8];        // de quanto em quanto tempo sorteia a rampa de novo se nÃ£o deu sorte
-/* para deixar a arma MAIS rara: aumente os nÃºmeros de GUN_*; para ela vir mais: diminua */
+const RAMP_REROLL = [5, 8];        // de quanto em quanto tempo sorteia a rampa de novo se não deu sorte
+/* para deixar a arma MAIS rara: aumente os números de GUN_*; para ela vir mais: diminua */
 const fadeEl = document.getElementById('fade'), tintEl = document.getElementById('redtint');
 const aimEl = document.getElementById('aim'), aimA = aimEl.querySelector('.a'), aimB = aimEl.querySelector('.b');
 let boss = null, bossReached = false, bossMusic = null, curMusic = null;
@@ -1424,12 +1424,12 @@ const canHurt = () => invuln <= 0 && !(boss && boss.air);
 /* ===== AJUSTE AQUI: super escudo (tempos em segundos) ===== */
 const SHIELD_HITS = 2;               // quantas batidas o escudo aguenta antes de explodir
 const SHIELD_FIRST = [6, 12];        // quando aparece o PRIMEIRO escudo
-const SHIELD_AFTER = [20, 30];       // espera para o prÃ³ximo depois que o escudo explode
-const SHIELD_MISSED = [8, 16];       // espera se vocÃª deixar o escudo passar sem pegar
-const SHIELD_BLAST_R = 110;          // raio da explosÃ£o: tudo dentro dele morre
+const SHIELD_AFTER = [20, 30];       // espera para o próximo depois que o escudo explode
+const SHIELD_MISSED = [8, 16];       // espera se você deixar o escudo passar sem pegar
+const SHIELD_BLAST_R = 110;          // raio da explosão: tudo dentro dele morre
 
-/* ===== RADAR (GPS): jacarÃ©s = linhas verdes, galinhas/capivaras que vÃ£o cair = pontos azuis ===== */
-const RADAR = { w: 170, h: 230, ahead: 170, behind: 14, side: 14 };   // tamanho em px; alcance em metros (frente/trÃ¡s/lados)
+/* ===== RADAR (GPS): jacarés = linhas verdes, galinhas/capivaras que vão cair = pontos azuis ===== */
+const RADAR = { w: 170, h: 230, ahead: 170, behind: 14, side: 14 };   // tamanho em px; alcance em metros (frente/trás/lados)
 const radarEl = document.createElement('canvas');
 const rdpr = Math.min(2, window.devicePixelRatio || 1);
 radarEl.width = RADAR.w * rdpr; radarEl.height = RADAR.h * rdpr;
@@ -1460,7 +1460,7 @@ function drawRadar() {
   // varredura de GPS
   const sw = carY - ((waveT * 0.7) % 1) * (carY - 12);
   g.fillStyle = 'rgba(60,255,120,0.12)'; g.fillRect(0, sw - 2, W, 4);
-  // jacarÃ©s: linha verde (do tamanho do jacarÃ©). Se ainda estÃ¡ fora do radar pelo lado, aparece um pedaÃ§o na borda.
+  // jacarés: linha verde (do tamanho do jacaré). Se ainda está fora do radar pelo lado, aparece um pedaço na borda.
   const R = crocReach();
   g.lineCap = 'round'; g.lineWidth = 5; g.strokeStyle = '#2dff6a'; g.shadowColor = '#2dff6a'; g.shadowBlur = 8;
   for (const c of b.crocs) {
@@ -1470,7 +1470,7 @@ function drawRadar() {
     else if (c.x + R <= -RADAR.side) { lo = -RADAR.side; hi = -RADAR.side + 2.5; }
     g.beginPath(); g.moveTo(X(lo), Y(c.z)); g.lineTo(X(hi), Y(c.z)); g.stroke();
   }
-  // galinhas/capivaras que vÃ£o cair: ponto azul no lugar da queda, com anel que fecha atÃ© o impacto
+  // galinhas/capivaras que vão cair: ponto azul no lugar da queda, com anel que fecha até o impacto
   g.shadowColor = '#3aa0ff'; g.fillStyle = '#3aa0ff'; g.strokeStyle = '#8fd0ff'; g.lineWidth = 2;
   for (const bd of b.birds) {
     const f = bd.fall;
@@ -1487,7 +1487,7 @@ function drawRadar() {
 }
 
 /* ===== SUPER ESCUDO ===== */
-function makeShieldItem() {                          // esfera azul com gaiola: aparece no corredor guardado por placas, igual Ã  arma
+function makeShieldItem() {                          // esfera azul com gaiola: aparece no corredor guardado por placas, igual à arma
   const g = new THREE.Group(), inner = new THREE.Group();
   const ball = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 12), new THREE.MeshBasicMaterial({ color: 0x2f9bff, transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
   const cage = new THREE.Mesh(new THREE.IcosahedronGeometry(1.75, 1), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, wireframe: true, fog: false }));
@@ -1542,7 +1542,7 @@ function hitShield() {                               // chamado por explode(): o
   const b = boss, P = carObj.position;
   b.shield--;
   invuln = Math.max(invuln, 1.6);
-  b.zones = b.zones.filter((zn) => Math.hypot(P.x - zn.x, cz - zn.z) >= zn.r + 2);   // fogo/destroÃ§o em cima de vocÃª some
+  b.zones = b.zones.filter((zn) => Math.hypot(P.x - zn.x, cz - zn.z) >= zn.r + 2);   // fogo/destroço em cima de você some
   if (b.shield > 0) {
     sfx.crate(); shake = Math.max(shake, 0.9); pulseWhite(0.25, 250);
     burst(P.x, 1.5, cz, [0xaa44ff, 0xdd99ff, 0xffffff], 30, 6);
@@ -1569,7 +1569,7 @@ function shieldBurst() {                             // o escudo explode inteiro
   b.shield = 0;
   if (b.shAura) b.shAura.visible = false;
   b.tShield = rnd(...SHIELD_AFTER);
-  say('O ESCUDO EXPLODIU! Tudo em volta foi destruÃ­do.', 3200);
+  say('O ESCUDO EXPLODIU! Tudo em volta foi destruído.', 3200);
 }
 
 function setMusic(t) {
@@ -1578,7 +1578,7 @@ function setMusic(t) {
   if (t) { t.currentTime = 0; t.play().catch(() => {}); }
 }
 
-/* ===== mÃºsica de espera: toca waiting.mp3 enquanto QUALQUER anÃºncio estiver na tela e depois volta ao som normal ===== */
+/* ===== música de espera: toca waiting.mp3 enquanto QUALQUER anúncio estiver na tela e depois volta ao som normal ===== */
 const waitingMusic = new Audio('waiting.mp3');
 waitingMusic.loop = true;
 waitingMusic.volume = 0.6;
@@ -1590,11 +1590,11 @@ waitingMusic.volume = 0.6;
     const now = !adEl.classList.contains('hidden');
     if (now === showing) return;
     showing = now;
-    if (now) {                                       // anÃºncio apareceu: pausa a mÃºsica da fase e toca a de espera
+    if (now) {                                       // anúncio apareceu: pausa a música da fase e toca a de espera
       if (curMusic) curMusic.pause();
       waitingMusic.currentTime = 0;
       waitingMusic.play().catch(() => {});
-    } else {                                         // anÃºncio acabou/foi pulado: a mÃºsica da fase volta pelo resume()/revive()/start()
+    } else {                                         // anúncio acabou/foi pulado: a música da fase volta pelo resume()/revive()/start()
       waitingMusic.pause();
     }
   }).observe(adEl, { attributes: true, attributeFilter: ['class'] });
@@ -1618,7 +1618,7 @@ function glowTex(c) {
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   return (glowCache[c] = new THREE.CanvasTexture(cv));
 }
-function glowSprite(c, size, op = 1) {              // brilho aditivo (aura da arma, casa dourada, explosÃ£o distante)
+function glowSprite(c, size, op = 1) {              // brilho aditivo (aura da arma, casa dourada, explosão distante)
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(c), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: op }));
   s.scale.set(size, size, 1);
   return s;
@@ -1634,7 +1634,7 @@ function playDeep(nm) {                              // voz grave do Leo/Henriqu
 }
 
 let shadowTexCache = null;
-function planeShadowTex() {                          // silhueta do aviÃ£o vista de cima (nariz para baixo = +Z)
+function planeShadowTex() {                          // silhueta do avião vista de cima (nariz para baixo = +Z)
   if (shadowTexCache) return shadowTexCache;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 256;
@@ -1749,9 +1749,9 @@ function buildBossStudents() {
 
 function clearAll() { clearWorld(); clearBoss(); }
 
-/* ---------- cena: aviÃ£o inimigo bate na casa ---------- */
+/* ---------- cena: avião inimigo bate na casa ---------- */
 function startBossCut() {
-  outro = null; level = 5;                           // a partir daqui Ã© a fase 5 (tentar de novo volta para o chefÃ£o)
+  outro = null; level = 5;                           // a partir daqui é a fase 5 (tentar de novo volta para o chefão)
   stopEngine();
   setMusic(bossMusic);
   const hz = houseObj.position.z;
@@ -1759,14 +1759,14 @@ function startBossCut() {
   root.add(templates.plane.clone(true));
   fl.position.set(0, 0.9, new THREE.Box3().setFromObject(templates.plane).getSize(new THREE.Vector3()).z / 2);
   root.add(fl);
-  root.rotation.y = Math.PI;                         // vem da outra direÃ§Ã£o: nariz para +Z
+  root.rotation.y = Math.PI;                         // vem da outra direção: nariz para +Z
   root.position.set(0, 73, hz - 308);
   scene.add(root);
   boss = newBoss();
   Object.assign(boss, { hz, plane: root, fire: fl });
   setEngine('turbine'); if (eng) eng.update(120);
   sfx.whoosh();
-  say('O que Ã© aquilo?!', 3000);
+  say('O que é aquilo?!', 3000);
 }
 
 function updateCut(dt) {
@@ -1791,13 +1791,13 @@ function updateCut(dt) {
       shake = 2.2;
       b.ph = 'burn'; b.t = 0;
     }
-  } else if (b.ph === 'burn') {                      // aviÃ£o parado nos destroÃ§os, pegando fogo
+  } else if (b.ph === 'burn') {                      // avião parado nos destroços, pegando fogo
     b.plane.position.set(0, 2.4, b.hz - 7);
     b.plane.rotation.x = 0.35;
     b.fire.scale.z = 0.7 + Math.random() * 0.8;
     if (Math.random() < 0.8) burst(rnd(-4, 4), rnd(1, 5), b.hz + rnd(-9, 3), [0xff5a1a, 0xffdd33, 0x333333], 2, -3);
     shake = Math.max(shake, 0.35);
-    if (b.t >= 1.7) {                                // o aviÃ£o explode tambÃ©m e saem os dois alunos
+    if (b.t >= 1.7) {                                // o avião explode também e saem os dois alunos
       blast(0, 3, b.hz - 7, 3.4);
       pulseWhite(0.9, 700);
       scene.remove(b.plane);
@@ -1814,7 +1814,7 @@ function updateCut(dt) {
     }
     shake = Math.max(shake, 0.3 * (1 - e));
     if (b.t >= 2.6) { b.ph = 'white'; b.t = 0; }
-  } else if (b.ph === 'white') {                     // vÃ£o ficando brancos, tremem, crescem e deixam tudo branco
+  } else if (b.ph === 'white') {                     // vão ficando brancos, tremem, crescem e deixam tudo branco
     const k = Math.min(1, b.t / 7.5), grow = 1 + Math.pow(k, 3) * 46;
     for (const s of b.stu) {
       const { w, h } = s.m.userData, tr = (0.12 + k * 1.1) * Math.sqrt(grow);
@@ -1825,7 +1825,7 @@ function updateCut(dt) {
     shake = 0.25 + k * 1.3;
     setFade('#fff', Math.min(1, Math.pow(k, 1.5) * 1.08), 0);
     if (Math.random() < dt * 0.9) sfx.growl();
-    if (k >= 1) enterFight();                        // tela toda branca: troca o mundo e as imagens vÃ£o para o horizonte
+    if (k >= 1) enterFight();                        // tela toda branca: troca o mundo e as imagens vão para o horizonte
   }
 }
 
@@ -1839,7 +1839,7 @@ function updateBoss(dt) {
   else updateFinale(dt);
 }
 
-/* ---- fumaÃ§a de pneu e som de drift (curvas e freadas no chefÃ£o) ---- */
+/* ---- fumaça de pneu e som de drift (curvas e freadas no chefão) ---- */
 function skidSound() {
   const b = boss;
   if (!b || b.skidT > 0) return;
@@ -1861,16 +1861,16 @@ function driveCar(dt) {
   if (fight && b.skidT > 0) b.skidT -= dt;
   if (!(b && b.air)) {
     const accel = keys['w'] || keys['arrowup'], brake = keys['s'] || keys['arrowdown'];
-    const held = fight && b.stopUntil > b.t;                                  // fogo na pista: dÃ¡ para ficar parado atÃ© apagar
-    const hard = fight && ((b.pe && b.pe.kind === 'fast') || held);           // aviÃ£o amarelo: freio forte, atÃ© parar
-    const slowEv = fight && b.pe && b.pe.kind === 'slow';                     // aviÃ£o azul: frear nÃ£o adianta, tem que acelerar
+    const held = fight && b.stopUntil > b.t;                                  // fogo na pista: dá para ficar parado até apagar
+    const hard = fight && ((b.pe && b.pe.kind === 'fast') || held);           // avião amarelo: freio forte, até parar
+    const slowEv = fight && b.pe && b.pe.kind === 'slow';                     // avião azul: frear não adianta, tem que acelerar
     const prev = speed;
     if (accel) speed += 14 * dt;
     else if (brake) speed = hard ? speed - 70 * dt : slowEv ? Math.max(speed - 24 * dt, Math.min(speed, 42)) : speed - 24 * dt;
     else if (held && speed < 12) speed = Math.max(0, speed - 10 * dt);        // parado: fica parado
     else speed += Math.sign(CRUISE - speed) * Math.min(Math.abs(CRUISE - speed), 6 * dt);
     speed = Math.max(hard ? 0 : Math.min(MIN_SPEED, prev), Math.min(MAX_SPEED, speed));
-    if (fight && brake && !accel && prev - speed > 0.05 && prev > 4) {        // freando de verdade: fumaÃ§a e rastro sonoro
+    if (fight && brake && !accel && prev - speed > 0.05 && prev > 4) {        // freando de verdade: fumaça e rastro sonoro
       tireSmoke(dt, hard ? 75 : 24);
       skidSound();
     }
@@ -1881,7 +1881,7 @@ function driveCar(dt) {
   P.z = cz;
   carObj.rotation.z = (P.x - tx) * 0.05;
   const dr = b && b.drift;
-  if (dr && dr.dir) {                                                         // drift: carro fica torto na curva e solta fumaÃ§a
+  if (dr && dr.dir) {                                                         // drift: carro fica torto na curva e solta fumaça
     dr.t += dt;
     const k = dr.t / 0.75;
     if (k >= 1) { dr.dir = 0; carObj.rotation.y = 0; }
@@ -1895,17 +1895,17 @@ function driveCar(dt) {
   if (eng) eng.update(speed);
   if (invuln > 0) { invuln -= dt; carModel.visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
 }
-function bossScenery() {                             // as Ã¡rvores continuam aparecendo no chÃ£o
+function bossScenery() {                             // as árvores continuam aparecendo no chão
   if (nextScene > cz + 40) nextScene = cz + 40;
   while (nextScene > cz - 180) spawnScenery();
   for (let i = scenery.length - 1; i >= 0; i--) if (scenery[i].z > cz + 30) { scene.remove(scenery[i].mesh); scenery.splice(i, 1); }
 }
 
-/* cÃ©u: capivaras e galinhas voando; de pouco em pouco uma cai na pista e faz uma explosÃ£o grande */
+/* céu: capivaras e galinhas voando; de pouco em pouco uma cai na pista e faz uma explosão grande */
 
-/* carro/barco caindo do cÃ©u (de qualquer Ã¢ngulo) numa Ã¡rea da pista marcada com mira + "!" */
+/* carro/barco caindo do céu (de qualquer ângulo) numa área da pista marcada com mira + "!" */
 
-/* sombra do aviÃ£o: ele cai em todas as faixas; sÃ³ dÃ¡ para escapar freando (S) para ele cair na sua frente */
+/* sombra do avião: ele cai em todas as faixas; só dá para escapar freando (S) para ele cair na sua frente */
 
 /* placas de propaganda no meio da pista */
 function updSigns(dt, P) {
@@ -1918,7 +1918,7 @@ function updSigns(dt, P) {
   return false;
 }
 
-/* jacarÃ© atravessando e bloqueando a pista (dÃ¡ para passar pelo lado livre ou esperar ele sair) */
+/* jacaré atravessando e bloqueando a pista (dá para passar pelo lado livre ou esperar ele sair) */
 
 /* arma roxa e rampa */
 function spawnRamp() {
@@ -1933,20 +1933,20 @@ function updRamp(dt, P) {
   if (!b.air && Math.abs(r.z - cz) < 3.4 && Math.abs(r.x - P.x) < 2.3) {   // subiu na rampa: voa
     scene.remove(r.mesh); b.ramp = null;
     b.air = { t: 0, y: 1.2, vy: 46, shot: false, done: false, over: false };
-    sfx.whoosh(); say('MIRE! ESPAÃ‡O quando as duas miras se tocarem!', 5000);
+    sfx.whoosh(); say('MIRE! ESPAÇO quando as duas miras se tocarem!', 5000);
     return;
   }
   if (r.z > cz + 14) { scene.remove(r.mesh); b.ramp = null; b.tRamp = rnd(3, 6); }
 }
 
-/* no ar: duas miras grandes em formato de infinito; ESPAÃ‡O com as duas encostadas = acerto */
-function finishHit() {                               // volta para o chÃ£o, invencÃ­vel por 3 segundos
+/* no ar: duas miras grandes em formato de infinito; ESPAÇO com as duas encostadas = acerto */
+function finishHit() {                               // volta para o chão, invencível por 3 segundos
   const b = boss, P = carObj.position;
   carObj.rotation.x = 0; P.y = 0; b.air = null; camSnap = true;
   invuln = 3;
   setTimeout(() => setFade('#fff', 0, 900), 60);
   if (b.hits >= BOSS_HITS) { startDefeat(); return; }
-  say(`ACERTOU! ${b.hits}/${BOSS_HITS}. InvencÃ­vel por 3s`, 2800);
+  say(`ACERTOU! ${b.hits}/${BOSS_HITS}. Invencível por 3s`, 2800);
 }
 
 function bossHud() {
@@ -1955,12 +1955,12 @@ function bossHud() {
   hud.bar.style.width = (b.hits / BOSS_HITS) * 100 + '%';
   hud.dist.textContent = `Acertos ${b.hits}/${BOSS_HITS}`;
   hud.ammo.classList.remove('hidden');
-  hud.ammo.textContent = (b.air ? 'ESPAÃ‡O: atirar!' : b.hasGun ? 'ARMA PRONTA: ache a rampa!' : 'Pegue a arma roxa') + (b.shield > 0 ? `  |  ESCUDO ${b.shield}/${SHIELD_HITS}` : '');
+  hud.ammo.textContent = (b.air ? 'ESPAÇO: atirar!' : b.hasGun ? 'ARMA PRONTA: ache a rampa!' : 'Pegue a arma roxa') + (b.shield > 0 ? `  |  ESCUDO ${b.shield}/${SHIELD_HITS}` : '');
   hud.ammo.classList.toggle('empty', !b.hasGun && !b.air);
 }
 
 
-function placeHorizon() {                            // as imagens ficam coladas no horizonte (acompanham a cÃ¢mera)
+function placeHorizon() {                            // as imagens ficam coladas no horizonte (acompanham a câmera)
   const c = camera.position;
   for (const s of boss.stu) {
     const { w, h } = s.m.userData, H = 150, W = (w / h) * H, sk = s.k ?? 1;
@@ -1970,7 +1970,7 @@ function placeHorizon() {                            // as imagens ficam coladas
   }
 }
 
-/* ---------- derrota do chefÃ£o ---------- */
+/* ---------- derrota do chefão ---------- */
 function startDefeat() {
   const b = boss;
   b.stage = 'defeat'; b.t = 0; b.ph = 'shake';
@@ -2027,7 +2027,7 @@ function updateDefeat(dt) {
 function startFinale() {
   const b = boss, hz = cz - 260;
   b.stage = 'finale'; b.t = 0; b.ph = 'drive'; b.horiz = false;
-  BOSS_LV.red = false; setNight(true); setTint(false);   // o cÃ©u volta ao normal
+  BOSS_LV.red = false; setNight(true); setTint(false);   // o céu volta ao normal
   hud.bar.style.background = '';
   const mat = new THREE.MeshStandardMaterial({ color: 0xffc933, metalness: 0.65, roughness: 0.3, emissive: 0xffa400, emissiveIntensity: 0.9 });
   const h = templates.house.clone(true);
@@ -2069,10 +2069,10 @@ function updateFinale(dt) {
 }
 
 
-/* ---------- v2: mais difÃ­cil, sempre possÃ­vel, muito mais Ã©pico ---------- */
+/* ---------- v2: mais difícil, sempre possível, muito mais épico ---------- */
 const shuffle3 = () => [0, 1, 2].sort(() => Math.random() - 0.5);
 const SPH = new THREE.SphereGeometry(1, 6, 6), pmat = {};
-function puff(x, y, z, col, size, life, vy = 2, spread = 0.6, g = -0.4) {   // fumaÃ§a/faÃ­sca barata (geometria e material compartilhados)
+function puff(x, y, z, col, size, life, vy = 2, spread = 0.6, g = -0.4) {   // fumaça/faísca barata (geometria e material compartilhados)
   const mat = pmat[col] || (pmat[col] = new THREE.MeshBasicMaterial({ color: col }));
   const m = new THREE.Mesh(SPH, mat);
   m.position.set(x, y, z); m.scale.setScalar(size);
@@ -2084,7 +2084,7 @@ FLAME_GEO.translate(0, 0.5, 0);
 const flameMat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
 const FLAME_O = flameMat(0xff5a14, 0.85), FLAME_Y = flameMat(0xffd23a, 0.9);
 
-function charObj(o, k = 0.12) {                      // deixa o objeto carbonizado (clona os materiais: os templates nÃ£o mudam)
+function charObj(o, k = 0.12) {                      // deixa o objeto carbonizado (clona os materiais: os templates não mudam)
   o.traverse((m) => {
     if (!m.isMesh) return;
     const f = (mt) => { const c = mt.clone(); c.color.multiplyScalar(k); if (c.emissive) c.emissive.setHex(0x2a0c00); return c; };
@@ -2093,7 +2093,7 @@ function charObj(o, k = 0.12) {                      // deixa o objeto carboniza
 }
 function later(sec, fn) { boss.later.push({ t: sec, fn }); }
 
-/* ---- justiÃ§a: toda "banda" da pista tem pelo menos uma faixa livre e dÃ¡ para chegar nela ---- */
+/* ---- justiça: toda "banda" da pista tem pelo menos uma faixa livre e dá para chegar nela ---- */
 function addBand(z, lanes) { boss.bands.push({ z, lanes }); }
 function canPlace(z, lanes) {
   const free = (s) => [0, 1, 2].filter((l) => !s.has(l));
@@ -2101,7 +2101,7 @@ function canPlace(z, lanes) {
   if (!F.length) return false;
   for (const bd of boss.bands) {
     const dz = Math.abs(bd.z - z);
-    if (dz < 14 && !free(new Set([...lanes, ...bd.lanes])).length) return false;   // mesmo trecho: nÃ£o pode fechar tudo
+    if (dz < 14 && !free(new Set([...lanes, ...bd.lanes])).length) return false;   // mesmo trecho: não pode fechar tudo
     if (dz < 45 && !F.some((a) => free(bd.lanes).some((c) => Math.abs(a - c) <= 1))) return false;   // trechos seguidos: precisa dar para trocar de faixa
   }
   return true;
@@ -2150,7 +2150,7 @@ function fireSpot(x, z, o = {}) {
     },
   });
 }
-function craterFx(x, z, k) {                         // rua destruÃ­da: marca queimada, buraco, borda, lava e rachaduras
+function craterFx(x, z, k) {                         // rua destruída: marca queimada, buraco, borda, lava e rachaduras
   const g = new THREE.Group();
   g.position.set(x, 0.05, z);
   const mk = (geo, col, op, y, add) => {
@@ -2179,7 +2179,7 @@ function shockwave(x, z, k) {
   scene.add(m);
   boss.fx.push({ z, t: 0, objs: [m], step(f) { const u = f.t / 0.6; m.scale.setScalar(1 + u * 16 * k); m.material.opacity = Math.max(0, 0.9 * (1 - u)); return u < 1; } });
 }
-function impactAt(x, z, k, o = {}) {                 // tudo que cai: explode, abre cratera, pega fogo e (Ã s vezes) deixa destroÃ§o
+function impactAt(x, z, k, o = {}) {                 // tudo que cai: explode, abre cratera, pega fogo e (às vezes) deixa destroço
   const b = boss;
   blast(x, 0.6, z, k);
   shockwave(x, z, k);
@@ -2188,7 +2188,7 @@ function impactAt(x, z, k, o = {}) {                 // tudo que cai: explode, a
   if (o.wreck) b.fx.push({ z, t: 0, objs: [o.wreck], step: () => true });
   if (o.lethalR) b.zones.push({ x, z, r: o.lethalR });
 }
-function igniteTree(sc, wait = 0) {                  // Ã¡rvore pega fogo, fica carbonizada e passa o fogo para as vizinhas
+function igniteTree(sc, wait = 0) {                  // árvore pega fogo, fica carbonizada e passa o fogo para as vizinhas
   if (!sc || sc.burning || !boss) return;
   sc.burning = true;
   later(wait, () => {
@@ -2219,7 +2219,7 @@ function updFx(dt) {
   b.bands = b.bands.filter((x) => x.z < cz + 30);
   b.zones = b.zones.filter((x) => x.z < cz + 30 && !(x.exp && b.t > x.exp));
 }
-function updZones(P) {                               // destroÃ§os/carcaÃ§as na pista matam; a banda correspondente jÃ¡ garante uma faixa livre
+function updZones(P) {                               // destroços/carcaças na pista matam; a banda correspondente já garante uma faixa livre
   if (!canHurt()) return false;
   for (const zn of boss.zones) if (!(zn.exp && boss.t > zn.exp) && Math.hypot(P.x - zn.x, cz - zn.z) < zn.r) { explode(P.x, P.y, cz); return true; }
   return false;
@@ -2310,11 +2310,11 @@ function enterFight() {
   hud.warn.classList.add('hidden');
   setEngine('car');
   if (curMusic !== bossMusic) setMusic(bossMusic);
-  say('CHEFÃƒO FINAL! A arma Ã© rara: quando aparecer, pegue!', 6000);
+  say('CHEFÃO FINAL! A arma é rara: quando aparecer, pegue!', 6000);
   setTimeout(() => setFade('#fff', 0, 2600), 80);
 }
 
-/* ---- cÃ©u: bichos voando; alguns caem em Ã¡rvores, na pista ou no chÃ£o e explodem/queimam ---- */
+/* ---- céu: bichos voando; alguns caem em árvores, na pista ou no chão e explodem/queimam ---- */
 function resetBird(bd, init) {
   bd.x = rnd(-75, 75); bd.y = rnd(26, 55); bd.z = init ? cz - rnd(20, 220) : cz - rnd(170, 230);
   bd.vx = rnd(-6, 6); bd.fall = null;
@@ -2340,7 +2340,7 @@ function startDrop(bd) {
     const z = cz - speed * T * rnd(0.7, 1.3) - rnd(0, 25), l = shuffle3().find((q) => canPlace(z, new Set([q])));
     if (l !== undefined) { tx = LANES[l]; tz = z; road = true; addBand(z, new Set([l])); }
   }
-  if (tx === undefined && r < 0.85) {                // em cima de uma Ã¡rvore
+  if (tx === undefined && r < 0.85) {                // em cima de uma árvore
     const cand = scenery.filter((s) => s.tree && !s.burning && s.z < cz - 45 && s.z > cz - 190 && Math.abs(s.mesh.position.x) < 40);
     if (cand.length) { tree = pick(cand); tx = tree.mesh.position.x; tz = tree.z; }
   }
@@ -2362,7 +2362,7 @@ function updBirds(dt, P) {
       if (u >= 1) {
         const k = f.road ? 1.5 : 1.15;
         const dead = f.road && canHurt() && Math.hypot(P.x - f.tx, cz - f.tz) < 3.3;
-        const carcass = m.clone(true);               // carcaÃ§a carbonizada fica no chÃ£o
+        const carcass = m.clone(true);               // carcaça carbonizada fica no chão
         charObj(carcass);
         carcass.position.set(f.tx, 0.35, f.tz);
         carcass.rotation.set(rnd(-0.4, 0.4), rnd(0, 6.28), rnd(-0.4, 0.4));
@@ -2383,7 +2383,7 @@ function updBirds(dt, P) {
   return false;
 }
 
-/* ---- carro/barco caindo do cÃ©u: mira + "!", cratera, fogo e destroÃ§o na pista ---- */
+/* ---- carro/barco caindo do céu: mira + "!", cratera, fogo e destroço na pista ---- */
 function spawnStrike(l, z, T) {
   const x = LANES[l], kind = Math.random() < 0.5 ? 'car' : 'boat';
   const mesh = templates[kind].clone(true);
@@ -2397,7 +2397,7 @@ function spawnStrike(l, z, T) {
   boss.strikes.push({ mesh, ret, w: newWarn(), sp, x, z, t: 0, T, kind });
   sfx.beep();
 }
-function spawnStrikeWave() {                         // Ã s vezes sÃ£o 2 ou 3 de uma vez, mas nunca fecham a pista
+function spawnStrikeWave() {                         // às vezes são 2 ou 3 de uma vez, mas nunca fecham a pista
   const b = boss, maxN = 2 + (b.hits >= 3 ? 1 : 0), d = 1 + b.hits * 0.16;
   const n = Math.min(1 + (Math.random() < 0.35 * d ? 1 : 0) + (Math.random() < 0.18 * d ? 1 : 0), maxN - b.strikes.length);
   const T = Math.max(1.7, 2.3 - b.hits * 0.1);
@@ -2422,7 +2422,7 @@ function updStrikes(dt, P) {
     placeWarn(s.w, s.x, 2.5, s.z);
     if (u >= 1) {
       const dead = canHurt() && Math.hypot(P.x - s.x, cz - s.z) < 3.1;
-      m.position.set(s.x, 0.5, s.z);                 // o prÃ³prio carro/barco vira destroÃ§o carbonizado
+      m.position.set(s.x, 0.5, s.z);                 // o próprio carro/barco vira destroço carbonizado
       m.rotation.set(rnd(-0.3, 0.3), rnd(0, 6.28), rnd(-0.3, 0.3));
       charObj(m);
       scene.remove(s.ret); s.w.remove(); b.strikes.splice(i, 1);
@@ -2433,16 +2433,16 @@ function updStrikes(dt, P) {
   return false;
 }
 
-/* ---- aviÃ£o caindo: um "?" mostra o que fazer ----
-   AMARELO = aviÃ£o rÃ¡pido demais: FREIE (S) para ele explodir na sua frente (freio forte, dÃ¡ atÃ© para parar).
-   AZUL    = aviÃ£o lento demais:  ACELERE (W) para passar por baixo dele antes de ele cair. */
+/* ---- avião caindo: um "?" mostra o que fazer ----
+   AMARELO = avião rápido demais: FREIE (S) para ele explodir na sua frente (freio forte, dá até para parar).
+   AZUL    = avião lento demais:  ACELERE (W) para passar por baixo dele antes de ele cair. */
 const PLANE_KINDS = {
-  fast: { T: 3.2, ex: 2.2, col: '#ffd21f', msg: 'AMARELO: aviÃ£o RÃPIDO demais! FREIE (S) para ele explodir na sua frente!' },
-  slow: { T: 5.4, ex: 1.2, col: '#37b6ff', msg: 'AZUL: aviÃ£o LENTO demais! ACELERE (W) para passar por baixo dele!' },
+  fast: { T: 3.2, ex: 2.2, col: '#ffd21f', msg: 'AMARELO: avião RÁPIDO demais! FREIE (S) para ele explodir na sua frente!' },
+  slow: { T: 5.4, ex: 1.2, col: '#37b6ff', msg: 'AZUL: avião LENTO demais! ACELERE (W) para passar por baixo dele!' },
 };
 function spawnPlaneEv() {
   const b = boss, kind = Math.random() < 0.5 ? 'fast' : 'slow', K = PLANE_KINDS[kind];
-  const zc = kind === 'fast' ? cz - CRUISE * K.T : cz - 224, z0 = kind === 'fast' ? zc - 230 : cz - 300;   // lento: ~14 m/s vindo na sua direÃ§Ã£o
+  const zc = kind === 'fast' ? cz - CRUISE * K.T : cz - 224, z0 = kind === 'fast' ? zc - 230 : cz - 300;   // lento: ~14 m/s vindo na sua direção
   if (b.pe || b.strikes.length || b.bands.some((x) => Math.abs(x.z - zc) < 55)) return false;
   const root = new THREE.Group(), f = makeFire(3.4, 0.75);
   root.add(templates.plane.clone(true));
@@ -2473,7 +2473,7 @@ function updPlaneEv(dt, P) {
   pe.sh.position.set(0, 0.07, z);
   pe.sh.scale.set(sc, sc, 1);
   pe.sh.material.opacity = Math.min(0.78, Math.max(0, pe.t - 0.4) * 0.5);
-  placeWarn(pe.w, 0, y + 7, z);                      // o "?" acompanha o aviÃ£o
+  placeWarn(pe.w, 0, y + 7, z);                      // o "?" acompanha o avião
   shake = Math.max(shake, u * u * 0.4);
   if (canHurt() && y < 9 && Math.abs(z - cz) < 6.5) { explode(P.x, P.y, cz); return true; }   // atropelou
   if (u >= 1) {
@@ -2481,12 +2481,12 @@ function updPlaneEv(dt, P) {
     impactAt(0, pe.zc, 3, { life });                 // a pista inteira vira cratera e fogo
     impactAt(-5.5, pe.zc - 5, 1.6, { life: life - 1 });
     impactAt(5.5, pe.zc + 4, 1.6, { life: life - 1 });
-    b.zones.push({ x: 0, z: pe.zc, r: 10, exp: b.t + life + 1 });    // o fogo mata atÃ© apagar
+    b.zones.push({ x: 0, z: pe.zc, r: 10, exp: b.t + life + 1 });    // o fogo mata até apagar
     pulseWhite(0.5, 400);
     const dead = canHurt() && Math.abs(cz - pe.zc) < 10.5;
     scene.remove(pe.root, pe.sh); pe.w.remove(); b.pe = null;
     if (dead) { explode(P.x, P.y, cz); return true; }
-    if (fast) {                                      // freou a tempo: pode ficar parado atÃ© o fogo apagar
+    if (fast) {                                      // freou a tempo: pode ficar parado até o fogo apagar
       b.stopUntil = b.t + life + 1;
       say('Fogo na pista! Espere apagar e segure W para voltar.', 3800);
       later(life + 1, () => say('Pista livre! Acelere (W)!', 2200));
@@ -2509,7 +2509,7 @@ function spawnSigns() {
   addBand(z, set);
 }
 
-/* ---- jacarÃ©: entra de fora da pista, para e bloqueia 1 ou 2 faixas, sempre sobra uma livre ---- */
+/* ---- jacaré: entra de fora da pista, para e bloqueia 1 ou 2 faixas, sempre sobra uma livre ---- */
 function crocReach() { return (crocL * 1.3) / 2 + 0.8; }
 function spawnCroc() {
   const z = cz - speed * 4.4, R = crocReach();
@@ -2518,7 +2518,7 @@ function spawnCroc() {
   if (!p) return;
   const m = templates.crocodile.clone(true), from = Math.sign(p.cx);
   m.scale.multiplyScalar(1.3);
-  m.rotation.y = from > 0 ? Math.PI / 2 : -Math.PI / 2;   // vem da lateral em direÃ§Ã£o ao centro
+  m.rotation.y = from > 0 ? Math.PI / 2 : -Math.PI / 2;   // vem da lateral em direção ao centro
   m.position.set(p.cx + from * 16, 0.05, z);
   scene.add(m);
   addBand(z, new Set(p.lanes));
@@ -2588,7 +2588,7 @@ function updAir(dt, P) {
   if (a.t > 0.5 && a.y <= 0) {
     carObj.rotation.x = 0; P.y = 0; b.air = null;
     aimEl.classList.add('hidden');
-    if (!a.shot) { b.hasGun = false; b.tGun = rnd(...GUN_AFTER_USE); say('VocÃª caiu sem atirar! Pegue outra arma.', 3200); }
+    if (!a.shot) { b.hasGun = false; b.tGun = rnd(...GUN_AFTER_USE); say('Você caiu sem atirar! Pegue outra arma.', 3200); }
     invuln = Math.max(invuln, 1.2);
   }
 }
@@ -2614,7 +2614,7 @@ function bossHit() {
 }
 
 function updateFight(dt) {
-  const b = boss, P = carObj.position, d = 1 + b.hits * 0.16;   // quanto mais acertos, mais rÃ¡pido e mais perigoso
+  const b = boss, P = carObj.position, d = 1 + b.hits * 0.16;   // quanto mais acertos, mais rápido e mais perigoso
   b.t += dt;
   driveCar(dt);
   if (!b.air) P.y = 0;
@@ -2623,7 +2623,7 @@ function updateFight(dt) {
   if (b.sw > 0) { b.sw -= dt; if (b.sw <= 0) { finishHit(); if (b.stage !== 'fight') return; } }
 
   if (b.grace <= 0 && !b.air && b.sw <= 0) {
-    const calm = speed > 15 && b.t > b.stopUntil;     // parado/devagar por causa do fogo: nada novo cai na sua cabeÃ§a
+    const calm = speed > 15 && b.t > b.stopUntil;     // parado/devagar por causa do fogo: nada novo cai na sua cabeça
     if (!b.pe && calm) {
       if ((b.tStrike -= dt) <= 0) { b.tStrike = rnd(2.0, 3.6) / d; spawnStrikeWave(); }
       if ((b.tSign -= dt) <= 0) { b.tSign = rnd(3.0, 5.2) / Math.sqrt(d); spawnSigns(); }
@@ -2643,7 +2643,7 @@ function updateFight(dt) {
   gun.visible = b.hasGun;
   b.carAura.visible = b.hasGun;
   if (b.hasGun) b.carAura.scale.setScalar(6 + Math.sin(b.t * 7) * 0.8);
-  if (b.shAura) {                                    // filtro roxo no carro; na Ãºltima vida do escudo ele fica rosado e pisca rÃ¡pido
+  if (b.shAura) {                                    // filtro roxo no carro; na última vida do escudo ele fica rosado e pisca rápido
     b.shAura.visible = b.shield > 0;
     if (b.shield > 0) {
       const u = b.shAura.userData, last = b.shield === 1, p = 0.5 + 0.5 * Math.sin(b.t * (last ? 16 : 5));
@@ -2680,7 +2680,7 @@ function loop() {
     updateParticles(dt);
     deadT += dt;
     if (deadInfo.boss) setFade('#000', Math.max(0, Math.min(1, (deadT - 0.9) / 0.9)), 0);   // tudo preto
-    if (deadInfo.boat && !uw && deadT > 0.7) {      // o barco afunda: tudo azul com partÃ­culas
+    if (deadInfo.boat && !uw && deadT > 0.7) {      // o barco afunda: tudo azul com partículas
       setUnderwater(true); camSnap = true;
       bubbles(deadInfo.x, -4, deadInfo.z, 70);
     }
