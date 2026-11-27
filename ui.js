@@ -108,6 +108,7 @@ Game.onEnd = (result, lv, canRevive) => {
   $('hud').classList.add('hidden');
   $('warn').classList.add('hidden');
   $('ammo').classList.add('hidden');
+  kpEl.classList.add('hidden'); kpCb = null;
   if (result === 'win' && lv >= 4) {
     // vitória final: a imagem tem texto, então aparece sozinha; depois só o botão
     show('s-victory');
@@ -192,7 +193,7 @@ function showReviveAd() {
     btn.classList.add('hidden');
     msg.className = 'lost';
     msg.textContent = 'Você perdeu o prêmio! Recomeçando...';
-    setTimeout(() => { $('ad').classList.add('hidden'); msg.className = 'hidden'; startGame(); }, 2200);
+    setTimeout(() => { $('ad').classList.add('hidden'); msg.className = 'hidden'; startGame(Game.inSecret() ? { retry: true } : {}); }, 2200);
   };
 }
 
@@ -204,3 +205,32 @@ function doRevive() {
   $('hud').classList.remove('hidden');
   Game.revive();
 }
+
+/* Catraca secreta: teclado de senha (o game.js chama Game.onKeypad(callback); a senha em si é conferida lá).
+   Digite 4 números (teclado ou botões); ESC ou "Sair" cancela e o carro dá ré. */
+const kpEl = $('keypad');
+let kpCb = null, kpCode = '', kpBusy = false;
+function kpRender() { $('kp-display').textContent = [...kpCode.padEnd(4, '_')].join(' '); }
+function kpClose(val) {
+  if (!kpCb) return;
+  const cb = kpCb;
+  kpCb = null;
+  kpEl.classList.add('hidden');
+  cb(val);
+}
+function kpPress(k) {
+  if (!kpCb || kpBusy) return;
+  if (k === 'exit') return kpClose(null);
+  if (k === 'back') kpCode = kpCode.slice(0, -1);
+  else if (/^\d$/.test(k) && kpCode.length < 4) kpCode += k;
+  kpRender();
+  if (kpCode.length === 4) { kpBusy = true; setTimeout(() => kpClose(kpCode), 350); }
+}
+Game.onKeypad = (cb) => { kpCb = cb; kpCode = ''; kpBusy = false; kpRender(); kpEl.classList.remove('hidden'); };
+kpEl.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => kpPress(b.dataset.k)));
+window.addEventListener('keydown', (e) => {
+  if (!kpCb) return;
+  if (e.key === 'Escape') kpPress('exit');
+  else if (e.key === 'Backspace') kpPress('back');
+  else if (/^\d$/.test(e.key)) kpPress(e.key);
+});
