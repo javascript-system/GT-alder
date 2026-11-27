@@ -89,3 +89,16 @@ button.small { font-size: clamp(16px, 2vw, 22px); padding: 8px 24px; box-shadow:
 .reticle::after { top: 50%; left: -16px; right: -16px; height: 4px; margin-top: -2px; }
 #aim.lock .reticle { color: #7dff7a; }
 #aim-msg { position: absolute; left: 0; right: 0; bottom: 12%; text-align: center; font-size: clamp(22px, 3.4vw, 44px); text-shadow: 3px 3px 0 #000; }
+
+/* ===== catraca secreta: teclado de senha ===== */
+#keypad { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: flex-end; padding: 24px 6vw; pointer-events: none; }
+.kp-box { pointer-events: auto; background: rgba(12, 12, 14, .93); border: 4px solid #ffd21f; box-shadow: 8px 8px 0 #e4342c;
+  padding: 20px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.kp-box small { font-family: Arial, sans-serif; font-size: 14px; letter-spacing: .06em; color: #ffd21f; }
+#kp-display { font-family: "Courier New", monospace; font-weight: bold; font-size: clamp(32px, 4.6vw, 54px); letter-spacing: .12em;
+  min-width: 6em; text-align: center; padding: 8px 14px; background: #04150a; color: #5dff8f; border: 3px solid #1a1a1a; text-shadow: 0 0 10px #2dff6a; }
+.kp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.kp-grid button { font-size: clamp(22px, 3vw, 32px); padding: 10px 0; min-width: 78px; box-shadow: 4px 4px 0 #e4342c; letter-spacing: 0; }
+.kp-grid button:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #e4342c; }
+.kp-grid .kp-exit { font-size: clamp(16px, 2vw, 22px); background: #c9c9c9; }
+@media (max-width: 700px) { #keypad { justify-content: center; } }
