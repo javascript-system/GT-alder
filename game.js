@@ -228,6 +228,7 @@ function loadAssets(onProgress = () => {}) {
     music = new Audio('music.mp3?v=2');
     music.loop = true;
     music.volume = 0.55;
+    if (DesertWorld.music) worldTrack(DesertWorld).preload = 'auto';   // já deixa a música do deserto carregando
     bossMusic = new Audio('boss.mp3');               // música do chefão (fase 5)
     bossMusic.loop = true;
     bossMusic.volume = 0.6;
@@ -722,7 +723,7 @@ function start(lv = 1, opts = {}) {
   if (lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃO! Pouse e chegue em casa...', 5000);
   camSnap = true;
   engineForMode();
-  setMusic(music);
+  setMusic(curWorld && curWorld.music ? worldTrack(curWorld) : music);   // mundo secreto tem a própria música
   hud.bar.style.background = '';
   if (lv === 5 && opts.retry && bossReached) {      // morreu no chefão: volta direto para a luta (sem repetir a cena)
     boss = newBoss();
@@ -1759,6 +1760,10 @@ function timeReset() {                               // morreu / acabou a luta: 
   setTimeLook(0);
 }
 
+function worldTrack(w) {                             // música própria de um mundo (desert_world.js -> music)
+  if (!w._audio) { const a = new Audio(w.music); a.loop = true; a.volume = w.musicVolume ?? 0.55; w._audio = a; }
+  return w._audio;
+}
 function setMusic(t) {
   if (curMusic && curMusic !== t) curMusic.pause();
   curMusic = t;
