@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { DesertWorld } from './desert_world.js';
 
 /* ================= CONFIG ================= */
 const LANES = [-3.4, 0, 3.4];                                   // estrada: 3 faixas
@@ -38,6 +39,8 @@ const MODELS = {
 const students = { henrique: { color: 0x2a5bff }, leonardo: { color: 0xe0212b } };
 
 const FALLBACK_COLOR = { capybara: 0x8b5a2b, house: 0xb5533c, chicken: 0xf2f2f2, tree: 0x2f7a32, rock: 0x808080, car: 0xd8d8d8, plane: 0xc9ccd4, boat: 0xf2f2f2, crocodile: 0x3d7a3a, crate: 0x9c6b30 };
+Object.assign(MODELS, DesertWorld.models);               // modelos do mundo secreto (cactus...)
+Object.assign(FALLBACK_COLOR, DesertWorld.fallbackColor);
 function fixMaterials() {
   for (const [key, t] of Object.entries(templates)) {
     t.traverse((m) => {
@@ -232,12 +235,18 @@ function loadAssets(onProgress = () => {}) {
   return loadPromise;
 }
 
+const sandU = { uSand: { value: new THREE.Color(0xe3c06a) }, uAmt: { value: 0 } };   // filtro de areia sobre a grama (deserto)
 function buildWorld(gt) {
   grassTex = gt;
   const T = 10, SIZE = 800;
   if (gt) { gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(SIZE / T, SIZE / T); gt.anisotropy = 8; }
   ground = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshLambertMaterial(gt ? { map: gt } : { color: 0x3f8f3a }));
   ground.rotation.x = -Math.PI / 2;
+  ground.material.onBeforeCompile = (sh) => {
+    sh.uniforms.uSand = sandU.uSand; sh.uniforms.uAmt = sandU.uAmt;
+    sh.fragmentShader = 'uniform vec3 uSand;\nuniform float uAmt;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n  float lm = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));\n  diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.55 + lm * 1.0), uAmt);');
+  };
   scene.add(ground);
 
   const cv = document.createElement('canvas');
@@ -418,6 +427,7 @@ function setTerrain() {
   waterY = LV.plane ? -1.5 : 0;
   waveBase = LV.plane ? 0.4 : 1;
   water.material.uniforms.uNight.value = LV.night ? 1 : 0;
+  sandU.uAmt.value = curWorld && LV.sand ? 1 : 0;
   water.material.uniforms.uSun.value.copy(sun.position).normalize();
 }
 function setUnderwater(on) {
@@ -433,11 +443,11 @@ function setUnderwater(on) {
 function setNight(on) {
   const red = on && !!LV.red;                       // chefão: noite avermelhada
   const sky = red ? 0x35080d : 0x070b1c;
-  scene.fog.color.setHex(on ? sky : (LV.boat ? 0xa9d9ec : FOG));
+  scene.fog.color.setHex(on ? sky : (LV.fog ?? (LV.boat ? 0xa9d9ec : FOG)));
   scene.fog.near = on ? 40 : 60; scene.fog.far = on ? 180 : 160;
   scene.background = on ? new THREE.Color(sky) : (skyTex || new THREE.Color(FOG));
-  hemi.intensity = on ? 0.6 : 1.2; hemi.color.setHex(on ? (red ? 0xff6a55 : 0x8899ff) : 0xffffff); hemi.groundColor.setHex(on ? (red ? 0x2a0808 : 0x111122) : (LV.boat ? 0x2a6a8a : 0x557744));
-  sun.intensity = on ? 0.7 : 1.8; sun.color.setHex(on ? (red ? 0xff8877 : 0x99aaff) : 0xffffff);
+  hemi.intensity = on ? 0.6 : 1.2; hemi.color.setHex(on ? (red ? 0xff6a55 : 0x8899ff) : 0xffffff); hemi.groundColor.setHex(on ? (red ? 0x2a0808 : 0x111122) : (LV.groundCol ?? (LV.boat ? 0x2a6a8a : 0x557744)));
+  sun.intensity = on ? 0.7 : 1.8; sun.color.setHex(on ? (red ? 0xff8877 : 0x99aaff) : (LV.sunCol ?? 0xffffff));
   ground.material.map = on ? null : grassTex;
   ground.material.color.setHex(on ? (red ? 0x1c0c0c : 0x0b1a10) : (grassTex ? 0xffffff : 0x3f8f3a));
   ground.material.needsUpdate = true;
@@ -665,8 +675,9 @@ function setModel() {
 }
 
 function start(lv = 1, opts = {}) {
+  curWorld = opts.world || (opts.retry ? curWorld : null);   // mundo secreto (desert_world.js) ou null = jogo normal
   if (!(lv === 5 && opts.retry)) bossReached = false;
-  level = lv; LV = LEVELS[lv];
+  level = lv; LV = (curWorld ? curWorld.levels : LEVELS)[lv];
   FINISH = LV.finish; STOP_Z = -(FINISH + 16); LAND = LV.plane ? 140 : 95;
   CRUISE = LV.cruise; MIN_SPEED = LV.min; MAX_SPEED = LV.max;
   Object.keys(keys).forEach((k) => (keys[k] = false));
@@ -688,6 +699,7 @@ function start(lv = 1, opts = {}) {
   carObj.position.set(0, LV.bossIntro ? ALT : 0, cz);
   carObj.rotation.set(0, 0, 0);
   setModel();
+  secret = (lv === 1 && !curWorld && Math.random() < SECRET_CHANCE) ? makeSecret() : null;
   houseObj = templates.house.clone(true);
   houseObj.position.set(0, LV.boat ? 1.6 : 0, LV.boat ? STOP_Z - 43 : (LV.plane ? STOP_Z - 284 : -(FINISH + 36)));
   scene.add(houseObj);
@@ -703,6 +715,7 @@ function start(lv = 1, opts = {}) {
   hud.warn.classList.add('hidden');
   hud.hint.classList.add('hidden');
   hud.ammo.classList.add('hidden');
+  if (curWorld && LV.intro) say(LV.intro, 4500);
   if (lv === 2) say('FASE 2: ESPAÇO para atirar nos alunos!', 6000);
   if (lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. Não deixe o jacaré te alcançar!', 7000);
   if (lv === 4) say('FASE 4: decolando! De noite, você é o avião. Ocupa 3 filas, desvie!', 6000);
@@ -726,7 +739,8 @@ function spawnScenery() {
     const x = side * (7.5 + Math.pow(Math.random(), 1.6) * 55);
     const z = nextScene - rnd(0, 3);
     if (Math.abs(z + FINISH + 36) < 25 && Math.abs(x) < 20) continue;
-    const kind = Math.random() < 0.7 ? 'tree' : 'rock';
+    if (secret && x < 0 && z < secret.zS + 30 && z > secret.zE - PT.R - 30) continue;   // deixa a esquerda livre para a saída secreta
+    const kind = curWorld ? weighted(curWorld.scenery) : (Math.random() < 0.7 ? 'tree' : 'rock');
     const m = templates[kind].clone(true);
     m.position.set(x, 0, z);
     m.rotation.y += rnd(0, 6.28);
@@ -752,10 +766,10 @@ function addObstacle(kind, l, z, arr, fire, behavior = 'still', vz = 0) {
 
 function spawnObstacle() {                         // estrada (fases 1 e 2)
   const r = Math.random();
-  const kind = r < 0.38 ? 'chicken' : r < 0.76 ? 'capybara' : 'tree';
+  const kind = curWorld ? weighted(curWorld.obstacles) : (r < 0.38 ? 'chicken' : r < 0.76 ? 'capybara' : 'tree');
   const l = Math.floor(Math.random() * 3), z = cz - 175;
   let behavior = 'still', vz = 0;
-  if (kind !== 'tree') {
+  if (kind !== 'tree' && !(curWorld && curWorld.staticObstacles.includes(kind))) {
     const b = Math.random();
     if (b < 0.35) { behavior = 'run'; vz = -rnd(6, 14); } else if (b < 0.65) behavior = 'switch';
   }
@@ -780,8 +794,8 @@ function spawnRow9() {                             // céu (fase 3): sempre exis
 function spawnPUField() {                          // obstáculos no chão, esperando o pouso do avião
   for (let z = cz - 175; z > cz - 250; z -= rnd(12, 20)) {
     const l = Math.floor(Math.random() * 3);
-    addObstacle(pick(['chicken', 'capybara', 'tree', 'chicken']), l, z, LANES, false);
-    if (Math.random() < 0.5) addObstacle(pick(['chicken', 'tree', 'capybara']), (l + 1 + Math.floor(Math.random() * 2)) % 3, z - rnd(0, 4), LANES, false);
+    addObstacle(pick(['chicken', 'capybara', staticKind(), 'chicken']), l, z, LANES, false);
+    if (Math.random() < 0.5) addObstacle(pick(['chicken', staticKind(), 'capybara']), (l + 1 + Math.floor(Math.random() * 2)) % 3, z - rnd(0, 4), LANES, false);
   }
 }
 
@@ -1039,7 +1053,7 @@ function win() {
   state = 'won';
   stopEngine();
   sfx.win();
-  setTimeout(() => Game.onEnd && Game.onEnd('win', level), 900);
+  setTimeout(() => Game.onEnd && Game.onEnd('win', LV.final ? 4 : level), 900);   // final: tela de vitória
 }
 
 /* ================= FINAL DA FASE 3 ================= */
@@ -1076,9 +1090,9 @@ function updateOutro(dt) {
 
 /* ================= INPUT ================= */
 function changeLane(d) {
-  if (state !== 'playing' || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
+  if (state !== 'playing' || portal || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
   const air9 = mode === 'plane';
-  const n = Math.max(air9 ? 1 : 0, Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
+  const n = Math.max(air9 ? 1 : laneMinCar(), Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
   if (n !== lane) {
     if (boss && boss.stage === 'fight') { boss.drift = { t: 0, dir: Math.sign(n - lane) }; skidSound(); }   // curva no chefão: carro de lado + fumaça + som de drift
     lane = n; sfx.lane();
@@ -1261,6 +1275,7 @@ function updateBoat(dt) {
 function update(dt) {
   if (boss) { updateBoss(dt); return; }
   if (outro) { updateOutro(dt); return; }
+  if (portal) { updatePortal(dt); return; }
   if (LV.boat) { updateBoat(dt); return; }
   const P = carObj.position;
   const rem = cz - STOP_Z;
@@ -1294,7 +1309,8 @@ function update(dt) {
 
   // ---- posição do jogador ----
   const centered = (pu && pu.phase !== 'air') || (finishing && plane);
-  const tx = centered ? 0 : arr[lane];
+  if (!plane && lane < laneMinCar()) lane = laneMinCar();
+  const tx = centered ? 0 : (plane ? arr[lane] : laneX(lane));
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
   P.z = cz;
   carObj.rotation.z = (P.x - tx) * (plane ? 0.06 : 0.05);
@@ -1316,10 +1332,11 @@ function update(dt) {
     m.scale.z = 1 + speed * 0.04;
   });
 
+  if (secret && updateSecret(P)) return;
   // ---- spawns ----
   if (!pu && !intro && !finishing && rem > LAND + 45) {
     if (cz - 175 < nextObs - 80) nextObs = cz - 175;      // ressincroniza (ex.: depois do voo) para não empilhar obstáculos
-    while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
+    while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
     if (nextObs > cz - 175) nextObs = cz - 175 - rnd(...LV.obsGap);
   }
   if (!LV.night) {
@@ -1348,7 +1365,7 @@ function update(dt) {
   }
 
   // ---- míssil ----
-  if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
+  if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
   if (warn) {
     warn.t += dt; beepT -= dt;
     if (beepT <= 0) { sfx.beep(); beepT = 0.22 - warn.t * 0.06; }
@@ -1367,7 +1384,7 @@ function update(dt) {
   }
 
   // ---- power-up (item no chão) ----
-  if (!pu && mode === 'car' && !LV.plane && !finishing && rem > 700 && !puItem && !warn && !missile && (nextPU -= dt) <= 0) spawnPUItem();
+  if (!pu && mode === 'car' && !LV.plane && !finishing && rem > 700 && !puItem && !warn && !missile && !secretBusy() && (nextPU -= dt) <= 0) spawnPUItem();
   if (puItem) {
     puItem.t += dt;
     puItem.inner.rotation.y += 2.5 * dt;
@@ -1396,7 +1413,7 @@ function update(dt) {
 
   // ---- anúncio aleatório (só em momentos seguros) ----
   adT -= dt;
-  if (adT <= 0 && !pu && !intro && !warn && !missile && !finishing && rem > 400) { pauseForAd(); return; }
+  if (adT <= 0 && !pu && !intro && !warn && !missile && !finishing && rem > 400 && !secretBusy()) { pauseForAd(); return; }
 
   // ---- arma + alunos (fase 2) ----
   if (level === 2 && mode === 'car' && !pu) {
@@ -1917,7 +1934,7 @@ function buildBossStudents() {
 }
 
 
-function clearAll() { clearWorld(); clearBoss(); }
+function clearAll() { clearWorld(); clearBoss(); clearPortal(); }
 
 /* ---------- cena: avião inimigo bate na casa ---------- */
 function startBossCut() {
@@ -2847,6 +2864,270 @@ function updateFight(dt) {
   bossHud();
   drawRadar();
 }
+/* ================= MUNDO SECRETO: SAÍDA À ESQUERDA + CATRACA ================= */
+// Fase 1: num ponto aleatório a pista ganha 4 faixas extras à esquerda; no fim delas uma curva de 90° (em arco) leva a uma catraca.
+// Senha certa -> desert_world.js. Senha errada (ou ESC) -> o carro dá ré e volta para a estrada.
+const SECRET_CHANCE = 1;               // 1 = aparece sempre na fase 1; 0.3 = em 30% das partidas
+const SECRET_AT = [500, 2200];         // distância (m) sorteada para a saída. Para testar rápido: [150, 150]
+const SECRET_CODE = '6742';
+const PT = { L: 120, lanes: 4, laneW: 3.4, R: 20, run: 65, taper: 25 };
+let curWorld = null, secret = null, portal = null;
+
+const weighted = (list) => { let r = Math.random() * list.reduce((a, [, w]) => a + w, 0); for (const [k, w] of list) if ((r -= w) < 0) return k; return list[0][0]; };
+const staticKind = () => (curWorld ? curWorld.staticObstacles[0] : 'tree');
+const laneX = (l) => (l >= 0 ? LANES[l] : LANES[0] + l * PT.laneW);                 // faixas extras: lane -1 ... -4
+const inSecretSpan = (z) => !!secret && z < secret.zS + 40 && z > secret.zE - 45;     // nada de obstáculos novos aqui
+const secretBusy = () => !!secret && cz < secret.zS + 260 && cz > secret.zE - 20;     // sem míssil/anúncio/power-up por perto
+const laneMinCar = () => (secret && secret.spawned && !secret.used && cz < secret.zS + 8 && cz > secret.zE - 3 ? -PT.lanes : 0);
+
+function makeSecret() {
+  const zS = -rnd(SECRET_AT[0], SECRET_AT[1]);
+  return { zS, zE: zS - PT.L, spawned: false, used: false, group: null, branch: null, gate: null };
+}
+function disposeTree(o) {
+  o.traverse((m) => {
+    if (m.geometry && !m.isSprite) m.geometry.dispose();
+    if (m.material) [].concat(m.material).forEach((q) => { if (q.map) q.map.dispose(); q.dispose(); });
+  });
+}
+function clearPortal() {
+  if (secret && secret.group) { scene.remove(secret.group); disposeTree(secret.group); }
+  secret = null; portal = null;
+}
+
+function flatGeo(tris, uvf) {                          // triângulos no chão (y=0), sempre virados para cima
+  const pos = [], uv = [], nor = [];
+  for (let [a, b, c] of tris) {
+    if ((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) < 0) [b, c] = [c, b];
+    for (const p of [a, b, c]) { pos.push(p[0], 0, p[1]); uv.push(...uvf(p[0], p[1])); nor.push(0, 1, 0); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+function stripTexture() {                              // 4 faixas: borda amarela à esquerda e tracejados brancos
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#3a3a3e'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#e8c21a'; g.fillRect(4, 0, 6, 256);
+  g.fillStyle = '#f2f2f2';
+  [64, 128, 192].forEach((x) => g.fillRect(x - 3, 20, 6, 110));
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  return t;
+}
+function labelSprite(text, w, h) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#111'; g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = '#ffd21f'; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116);
+  g.fillStyle = '#ffd21f'; g.font = '64px Impact, "Arial Narrow Bold", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 68);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: false }));
+  sp.scale.set(w, h, 1);
+  return sp;
+}
+function buildGate() {                                 // catraca de 3 braços; o carro chega andando para -X
+  const group = new THREE.Group();
+  const dark = new THREE.MeshLambertMaterial({ color: 0x2b2d33 }), yel = new THREE.MeshLambertMaterial({ color: 0xffd21f });
+  const metal = new THREE.MeshLambertMaterial({ color: 0xc4c9d2 }), lamps = new THREE.MeshBasicMaterial({ color: 0xff2a1f });
+  [-1, 1].forEach((sd) => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.7, 0.8), dark); pil.position.set(0, 0.85, sd * 2.3);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.9), yel); cap.position.set(0, 1.77, sd * 2.3);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), lamps); lamp.position.set(0, 2.1, sd * 2.3);
+    group.add(pil, cap, lamp);
+  });
+  const rotor = new THREE.Group();
+  rotor.position.set(0, 1.55, 0);
+  rotor.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.1, 14).rotateZ(Math.PI / 2), metal));
+  for (let i = 0; i < 3; i++) {
+    const pv = new THREE.Group();
+    pv.rotation.x = (i * Math.PI * 2) / 3;
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.6, 8), metal); arm.position.y = 0.8;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), yel); tip.position.y = 1.6;
+    pv.add(arm, tip); rotor.add(pv);
+  }
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 4.6, 8).rotateX(Math.PI / 2), dark);
+  axle.position.set(0, 1.55, 0);
+  const sign = labelSprite('ÁREA RESTRITA', 7, 1.75); sign.position.set(0, 4.3, 0);
+  group.add(rotor, axle, sign);
+  return { group, rotor, lamps };
+}
+
+function buildSecret() {
+  const s = secret, zS = s.zS, zE = s.zE, W = PT.lanes * PT.laneW, x0 = -5.1 - W, x1 = -4.7;
+  s.spawned = true;
+  const grp = (s.group = new THREE.Group());
+  const off = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+
+  // 1) as 4 faixas extras à esquerda (com "funil" na entrada)
+  const strip = new THREE.Mesh(flatGeo([
+    [[x1, zS + PT.taper], [x1, zS], [x0, zS]],
+    [[x0, zS], [x1, zS], [x1, zE]],
+    [[x0, zS], [x1, zE], [x0, zE]],
+  ], (x, z) => [Math.min(1, (x - x0) / W), -z / 10]), new THREE.MeshLambertMaterial({ map: stripTexture(), side: THREE.DoubleSide, ...off }));
+  strip.position.y = 0.04;
+  grp.add(strip);
+
+  // 2) barreira listrada fechando as 2 faixas de dentro (só as 2 de fora levam à curva)
+  const matR = new THREE.MeshLambertMaterial({ color: 0xe4342c }), matW = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
+  for (let i = 0; i < 4; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.0, 0.8), i % 2 ? matW : matR);
+    b.position.set(-12 + 0.86 + i * 1.725, 0.5, zE + 0.4);
+    grp.add(b);
+  }
+
+  // 3) o ramal: curva de 90° (arco) + reta até a catraca
+  const br = (s.branch = new THREE.Group());
+  const C = { x: -17 - PT.R, z: zE };
+  const asph = new THREE.MeshLambertMaterial({ color: 0x3a3a3e, ...off });
+  const white = new THREE.MeshBasicMaterial({ color: 0xf2f2f2, ...off, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const arc = new THREE.Mesh(new THREE.RingGeometry(PT.R - 3.4, PT.R + 3.4, 48, 1, 0, Math.PI / 2).rotateX(-Math.PI / 2), asph);
+  arc.position.set(C.x, 0.04, C.z);
+  br.add(arc);
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i / 8) * (Math.PI / 2) + 0.03, da = (Math.PI / 2 / 8) * 0.55;
+    const d = new THREE.Mesh(new THREE.RingGeometry(PT.R - 0.11, PT.R + 0.11, 4, 1, a0, da).rotateX(-Math.PI / 2), white);
+    d.position.set(C.x, 0.05, C.z);
+    br.add(d);
+  }
+  const gateX = C.x - PT.run, zr = C.z - PT.R, len = PT.run + 6;
+  const st = new THREE.Mesh(new THREE.PlaneGeometry(len, 6.8).rotateX(-Math.PI / 2), asph);
+  st.position.set(C.x - len / 2, 0.04, zr);
+  br.add(st);
+  for (let x = C.x - 4; x > gateX - 2; x -= 8) {
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.22).rotateX(-Math.PI / 2), white);
+    d.position.set(x, 0.05, zr);
+    br.add(d);
+  }
+  s.gate = buildGate();
+  s.gate.group.position.set(gateX, 0, zr);
+  br.add(s.gate.group);
+  grp.add(br);
+  scene.add(grp);
+
+  for (let i = scenery.length - 1; i >= 0; i--) {      // limpa árvores/pedras que já estavam no caminho
+    const o = scenery[i];
+    if (o.mesh.position.x < 0 && o.z < zS + 30 && o.z > zE - PT.R - 30) { scene.remove(o.mesh); scenery.splice(i, 1); }
+  }
+}
+
+function updateSecret(P) {                             // roda a cada frame da fase 1; true = o update normal deve parar
+  const s = secret;
+  if (!s.spawned && cz - 175 < s.zS + 40) buildSecret();
+  if (!s.spawned) return false;
+  if (cz < s.zE - 45) { scene.remove(s.group); disposeTree(s.group); secret = null; return false; }   // passou direto
+  const ok = !pu && mode === 'car';
+  if (ok && invuln <= 0 && Math.abs(cz - s.zE) < 1.6 && P.x > -12.2 && P.x < -5.6) { explode(P.x, P.y, cz); return true; }   // bateu na barreira
+  if (ok && !s.used && cz <= s.zE && P.x < -12.4) { startPortal(); return true; }
+  return false;
+}
+
+function startPortal() {
+  const s = secret, P = carObj.position;
+  Object.keys(keys).forEach((k) => (keys[k] = false));
+  hud.warn.classList.add('hidden');
+  cz = s.zE; P.z = cz;
+  const C = { x: -17 - PT.R, z: s.zE };
+  portal = { phase: 'turn', th: 0, t: 0, v: Math.max(speed, 15), C, dx0: P.x + 17, stopX: C.x - PT.run + 6.5, beep: 0, asked: false };
+  sfx.skid();
+}
+function askCode(pt) {
+  const cb = (code) => {
+    if (portal !== pt) return;
+    if (code === SECRET_CODE) {
+      pt.phase = 'open'; pt.t = 0;
+      secret.gate.lamps.color.setHex(0x35ff6a);
+      sfx.power(); say('ACESSO LIBERADO!', 2500);
+    } else {
+      pt.phase = 'deny'; pt.t = 0; pt.denyT = 0.2;
+      if (code !== null) {
+        pt.denyT = 0.9;
+        tone(170, 0.18, 'square', 0.14, 140); tone(120, 0.35, 'square', 0.14, 90, 0.2);
+        setFade('#ff2a1f', 0.4, 0); setTimeout(() => setFade('#ff2a1f', 0, 500), 80);
+        say('SENHA INCORRETA!', 2500);
+      }
+    }
+  };
+  if (Game.onKeypad) Game.onKeypad(cb); else cb(window.prompt('Senha:'));
+}
+function enterWorld(world) {
+  start(1, { world });
+  setFade('#fff6dd', 1, 0);
+  setTimeout(() => setFade('#fff6dd', 0, 1400), 80);
+}
+function endPortalReturn() {                           // voltou de ré para a estrada: jogo normal; a saída secreta fecha
+  const s = secret, P = carObj.position;
+  portal = null; s.used = true;
+  if (s.branch) { s.group.remove(s.branch); disposeTree(s.branch); s.branch = null; s.gate = null; }
+  lane = 0; speed = 3; cz = P.z;
+  carObj.rotation.set(0, 0, 0); P.set(laneX(0), 0, cz);
+  say('Voltando para a estrada...', 2500);
+}
+
+function updatePortal(dt) {
+  const pt = portal, s = secret, P = carObj.position, C = pt.C, HP = Math.PI / 2, zr = C.z - PT.R;
+  const smooth = (u) => u * u * (3 - 2 * u);
+  const onArc = (th, r) => { P.set(C.x + r * Math.cos(th), 0, C.z - r * Math.sin(th)); carObj.rotation.y = th; cz = P.z; };
+  const beep = () => { if ((pt.beep -= dt) <= 0) { sfx.beep(); pt.beep = 0.45; } };
+  pt.t += dt;
+  updateParticles(dt);
+  const g = s.gate;
+  if (g && (pt.phase === 'ask' || pt.phase === 'deny')) g.lamps.color.setHex(Math.floor(pt.t * (pt.phase === 'deny' ? 8 : 2)) % 2 ? 0xff2a1f : 0x661510);
+
+  if (pt.phase === 'turn') {                           // curva de 90° em arco
+    pt.v += (15 - pt.v) * Math.min(1, 2.5 * dt);
+    const r = PT.R + pt.dx0 * (1 - pt.th / HP);
+    pt.th = Math.min(HP, pt.th + (pt.v * dt) / r);
+    onArc(pt.th, PT.R + pt.dx0 * (1 - pt.th / HP));
+    if (pt.th >= HP) pt.phase = 'run';
+  } else if (pt.phase === 'run') {                     // reta até a catraca, freando
+    const dist = P.x - pt.stopX;
+    pt.v = Math.min(pt.v + 8 * dt, 17, Math.max(1.2, Math.sqrt(10 * Math.max(dist, 0))));
+    carObj.rotation.y = HP; P.x -= pt.v * dt; P.z = zr; cz = zr;
+    if (dist <= 0.25) { pt.v = 0; pt.phase = 'ask'; pt.t = 0; }
+  } else if (pt.phase === 'ask') {
+    if (!pt.asked) { pt.asked = true; askCode(pt); }
+  } else if (pt.phase === 'deny') {
+    if (pt.t >= pt.denyT) { pt.phase = 'rev1'; pt.t = 0; pt.beep = 0; g.lamps.color.setHex(0xff2a1f); }
+  } else if (pt.phase === 'rev1') {                    // dá ré pela reta
+    pt.v = Math.max(pt.v - 10 * dt, -13);
+    P.x -= pt.v * dt; beep();
+    if (P.x >= C.x) { P.x = C.x; pt.phase = 'rev2'; }
+  } else if (pt.phase === 'rev2') {                    // dá ré pelo arco
+    pt.th = Math.max(0, pt.th + (pt.v * dt) / PT.R);
+    onArc(pt.th, PT.R); beep();
+    if (pt.th <= 0) { pt.phase = 'rejoin'; pt.t = 0; }
+  } else if (pt.phase === 'rejoin') {                  // volta de ré para a faixa da esquerda da estrada
+    const u = Math.min(1, pt.t / 1.6), e = smooth(u);
+    pt.v += (-5 - pt.v) * Math.min(1, 4 * dt);
+    P.set(-17 + (laneX(0) + 17) * e, 0, s.zE + 12 * e); cz = P.z;
+    carObj.rotation.y = 0.35 * Math.sin(Math.PI * u); beep();
+    if (u >= 1) { endPortalReturn(); return; }
+  } else if (pt.phase === 'open') {                    // senha certa: braços giram e recolhem
+    const k = Math.max(0.03, 1 - smooth(Math.min(1, pt.t / 1.1)));
+    g.rotor.rotation.x += (3 + 16 * Math.min(1, pt.t / 0.5)) * dt;
+    g.rotor.scale.set(1, k, k);
+    if (pt.t >= 1.3) { pt.phase = 'pass'; pt.t = 0; }
+  } else if (pt.phase === 'pass') {                    // atravessa e some na luz
+    g.rotor.rotation.x += 12 * dt;
+    pt.v = Math.min(pt.v + 9 * dt, 14);
+    P.x -= pt.v * dt;
+    if (!pt.fading && pt.t > 0.7) { pt.fading = true; setFade('#fff6dd', 1, 900); }
+    if (pt.t >= 1.8) { enterWorld(DesertWorld); return; }
+  }
+  speed = Math.abs(pt.v);
+  if (eng) eng.update(speed);
+  hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h';
+}
+
+
 /* ================= LOOP ================= */
 const clock = new THREE.Clock();
 function loop() {
@@ -2884,7 +3165,13 @@ function loop() {
     let ty = P.y + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
     if (uw) { ty = -5.5; tOff = 12; }
     if (boss && boss.air) { ty = P.y + 5.5; tOff = 15; }
-    if (camSnap) { camera.position.set(P.x * 0.6, ty, cz + tOff); camOff = tOff; camSnap = false; }
+    const hd = portal ? carObj.rotation.y : 0, sn = Math.sin(hd), cs = Math.cos(hd);   // cena da curva: câmera atrás do carro, na direção dele
+    if (portal) {
+      const bx = P.x + sn * 9.5, bz = P.z + cs * 9.5;
+      if (camSnap) { camera.position.set(bx, ty, bz); camSnap = false; }
+      else { camera.position.x += (bx - camera.position.x) * k; camera.position.y += (ty - camera.position.y) * k; camera.position.z += (bz - camera.position.z) * k; }
+      camOff = 9.5;
+    } else if (camSnap) { camera.position.set(P.x * 0.6, ty, cz + tOff); camOff = tOff; camSnap = false; }
     else {
       camOff += (tOff - camOff) * k;
       camera.position.x += (P.x * 0.6 - camera.position.x) * k;
@@ -2892,7 +3179,8 @@ function loop() {
       camera.position.z = cz + camOff;
     }
     if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 2.5); }
-    camera.lookAt(P.x * 0.3, uw ? -5.5 : P.y + (plane ? 1.5 : boat ? 0.5 : 1.2), cz - (boat ? 8 : 16));
+    if (portal) camera.lookAt(P.x - sn * 16, P.y + 1.2, P.z - cs * 16);
+    else camera.lookAt(P.x * 0.3, uw ? -5.5 : P.y + (plane ? 1.5 : boat ? 0.5 : 1.2), cz - (boat ? 8 : 16));
     if (stars) stars.position.copy(camera.position);
   }
   if (boss && boss.horiz) placeHorizon();
@@ -2901,4 +3189,4 @@ function loop() {
 }
 loop();
 
-export const Game = { onEnd: null, onAd: null, loadAssets, start, resume, revive };
+export const Game = { onEnd: null, onAd: null, onKeypad: null, inSecret: () => !!curWorld, loadAssets, start, resume, revive };
