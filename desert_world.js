@@ -5,11 +5,24 @@ export const DesertWorld = {
   id: 'desert',
   name: 'Deserto Secreto',
 
+  music: 'desert_theme.mp3',     // toca no lugar do music.mp3 enquanto estiver no deserto
+  musicVolume: 0.55,
+
   // modelos extras (pasta objects/<dir>/<file>.obj + .mtl). Se o arquivo tiver outro nome, ponha file: 'nome'.
   models: {
     cactus: { dir: 'cactus', size: 5, rot: 0, byY: true },
+    // lagarto (objects/lizard/lizard.obj): cor única verde-clara. Se ficar de costas, ponha flip: true.
+    lizard: { dir: 'lizard', size: 4.2, rot: 0, align: 'wide', noTex: true },
   },
-  fallbackColor: { cactus: 0x3c9a3e },
+  fallbackColor: { cactus: 0x3c9a3e, lizard: 0x9be36a },
+
+  // power-up do deserto: o lagarto substitui o avião (mesma duração: 3,5 + 12 + 3,5 + 2,2 s)
+  powerup: {
+    model: 'lizard', itemScale: 0.5,
+    duration: 21.2, blink: 2.2,     // tempo total e quanto pisca no fim
+    jumpV: 24, gravity: 36,         // pulo ~8 m de altura (passa por cima de cacto, que tem ~5 m)
+    bounce: 14,                     // quique depois de esmagar algo
+  },
 
   // fases do deserto. Fase 1 = igual à fase 1 normal, só que na areia.
   levels: {
