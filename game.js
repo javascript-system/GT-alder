@@ -140,7 +140,7 @@ function loadModel(key) {
       outer.rotation.y = cfg.rot;
       templates[key] = outer;
       const sz = new THREE.Box3().setFromObject(outer).getSize(new THREE.Vector3());
-      HIT[key] = { hw: Math.max(0.4, Math.min(1.4, sz.x / 2)), hd: Math.max(0.4, Math.min(1.2, sz.z / 2)) };
+      HIT[key] = { hw: Math.max(0.4, Math.min(1.4, sz.x / 2)), hd: Math.max(0.4, Math.min(1.2, sz.z / 2)), hh: sz.y };
       console.log(`[GTAlder] ${key}: ${sz.x.toFixed(2)} x ${sz.y.toFixed(2)} x ${sz.z.toFixed(2)} (largura x altura x comprimento)`);
       resolve();
     };
@@ -193,9 +193,11 @@ function loadAssets(onProgress = () => {}) {
     planeModel.visible = false;
     boatModel = templates.boat.clone(true);
     boatModel.visible = false;
+    lizardModel = templates.lizard.clone(true);     // mundo secreto: lagarto no lugar do avião
+    lizardModel.visible = false;
     headlight = new THREE.PointLight(0xbfd4ff, 300, 70);
     headlight.position.set(0, 3, -8);
-    carObj.add(carModel, planeModel, boatModel, gun = buildGun(), headlight);
+    carObj.add(carModel, planeModel, boatModel, lizardModel, gun = buildGun(), headlight);
     scene.add(carObj);
 
     crocL = Math.max(1, new THREE.Box3().setFromObject(templates.crocodile).getSize(new THREE.Vector3()).z);
@@ -228,6 +230,7 @@ function loadAssets(onProgress = () => {}) {
     music = new Audio('music.mp3?v=2');
     music.loop = true;
     music.volume = 0.55;
+    if (DesertWorld.music) worldTrack(DesertWorld).preload = 'auto';   // já deixa a música do deserto carregando
     bossMusic = new Audio('boss.mp3');               // música do chefão (fase 5)
     bossMusic.loop = true;
     bossMusic.volume = 0.6;
@@ -669,9 +672,10 @@ function clearWorld() {
 }
 
 function setModel() {
-  carModel.visible = mode === 'car';
+  carModel.visible = mode === 'car' && !(pu && pu.liz);
   planeModel.visible = mode === 'plane';
   boatModel.visible = mode === 'boat';
+  if (lizardModel) lizardModel.visible = !!(pu && pu.liz);
 }
 
 function start(lv = 1, opts = {}) {
@@ -722,7 +726,7 @@ function start(lv = 1, opts = {}) {
   if (lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃO! Pouse e chegue em casa...', 5000);
   camSnap = true;
   engineForMode();
-  setMusic(music);
+  setMusic(curWorld && curWorld.music ? worldTrack(curWorld) : music);   // mundo secreto tem a própria música
   hud.bar.style.background = '';
   if (lv === 5 && opts.retry && bossReached) {      // morreu no chefão: volta direto para a luta (sem repetir a cena)
     boss = newBoss();
@@ -853,6 +857,7 @@ function spray(x, y, z) {
 function explode(x, y, z) {
   if (boss && boss.stage === 'fight' && boss.shield > 0 && hitShield()) return;   // super escudo toma o dano
   state = 'dead';
+  if (pu && pu.liz) { pu = null; carObj.rotation.x = 0; hud.ammo.classList.add('hidden'); }   // morreu de lagarto
   timeReset();
   const boat = mode === 'boat';
   endTimer = boat ? 4.8 : 3.6; deadT = 0; deadShown = false;
@@ -934,8 +939,9 @@ function updateBullets(dt) {
 /* ================= POWER-UP DO AVIÃO ================= */
 function spawnPUItem() {
   const g = new THREE.Group(), inner = new THREE.Group();
-  const p = templates.plane.clone(true);
-  p.scale.setScalar(0.24);
+  const PUc = curWorld && curWorld.powerup;       // deserto: o item é o lagarto
+  const p = templates[PUc ? PUc.model : 'plane'].clone(true);
+  p.scale.setScalar(PUc ? PUc.itemScale : 0.24);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.08, 8, 28), new THREE.MeshBasicMaterial({ color: 0xffdd33 }));
   ring.rotation.x = Math.PI / 2;
   inner.add(p, ring);
@@ -947,6 +953,7 @@ function spawnPUItem() {
 }
 
 function startPU() {
+  if (curWorld && curWorld.powerup) return startLizard();
   pu = { phase: 'takeoff', t: 0 };
   mode = 'plane';
   setModel();
@@ -980,6 +987,7 @@ function smash(x, z) {                              // avião no chão destrói 
 }
 
 function updatePU(dt) {
+  if (pu.liz) return updateLizard(dt);
   pu.t += dt;
   const P = carObj.position;
   if (pu.phase === 'takeoff') {
@@ -1090,7 +1098,7 @@ function updateOutro(dt) {
 
 /* ================= INPUT ================= */
 function changeLane(d) {
-  if (state !== 'playing' || portal || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
+  if (state !== 'playing' || portal || LV.boat || finishing || intro || (pu && !pu.liz && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
   const air9 = mode === 'plane';
   const n = Math.max(air9 ? 1 : laneMinCar(), Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
   if (n !== lane) {
@@ -1104,6 +1112,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) { keys[k] = true; return; }
   keys[k] = true;
   if (k === ' ' && boss) bossTrigger();
+  if (k === ' ' && pu && pu.liz) lizJump();
   if (k === 'a' || k === 'arrowleft') changeLane(-1);
   if (k === 'd' || k === 'arrowright') changeLane(1);
 });
@@ -1288,7 +1297,7 @@ function update(dt) {
   if (intro) {
     intro.t += dt;
     speed = 18 + (CRUISE - 18) * Math.min(1, intro.t / 4.5);
-  } else if (pu) {
+  } else if (pu && !pu.liz) {
     const tgt = { takeoff: 70, air: 85, landing: 45, blink: CRUISE }[pu.phase];
     speed += (tgt - speed) * Math.min(1, 2 * dt);
   } else if (!finishing) {
@@ -1308,7 +1317,7 @@ function update(dt) {
   cz -= speed * dt;
 
   // ---- posição do jogador ----
-  const centered = (pu && pu.phase !== 'air') || (finishing && plane);
+  const centered = (pu && !pu.liz && pu.phase !== 'air') || (finishing && plane);
   if (!plane && lane < laneMinCar()) lane = laneMinCar();
   const tx = centered ? 0 : (plane ? arr[lane] : laneX(lane));
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
@@ -1323,7 +1332,7 @@ function update(dt) {
   else if (LV.plane) P.y = finishing ? ALT * Math.max(0, Math.min(1, rem / LAND)) : ALT;
   if (!state || state !== 'playing') return;
   if (eng) eng.update(speed);
-  if (invuln > 0) { invuln -= dt; (plane ? planeModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
+  if (invuln > 0) { invuln -= dt; (plane ? planeModel : pu && pu.liz ? lizardModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
   gun.visible = level === 2 && mode === 'car';
   const air = plane && P.y > 6;
   streaks.visible = air;
@@ -1334,7 +1343,7 @@ function update(dt) {
 
   if (secret && updateSecret(P)) return;
   // ---- spawns ----
-  if (!pu && !intro && !finishing && rem > LAND + 45) {
+  if ((!pu || pu.liz) && !intro && !finishing && rem > LAND + 45) {
     if (cz - 175 < nextObs - 80) nextObs = cz - 175;      // ressincroniza (ex.: depois do voo) para não empilhar obstáculos
     while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
     if (nextObs > cz - 175) nextObs = cz - 175 - rnd(...LV.obsGap);
@@ -1362,10 +1371,25 @@ function update(dt) {
       const h = HIT[o.kind];
       if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && Math.abs(o.y - P.y) < 5) return explode(P.x, P.y, cz);
     }
+    else if (pu && pu.liz && (!finishing || rem > 40)) {          // lagarto: pula por cima; cair em cima explode o objeto
+      const h = HIT[o.kind];
+      if (Math.abs(o.z - cz) < 1.5 + h.hd && Math.abs(o.x - P.x) < h.hw + 0.7) {
+        const top = h.hh;
+        if (pu.vy < 0 && pu.prevY >= top - 0.3 && P.y <= top + 0.8) {
+          burst(o.x, Math.max(1, top * 0.6), o.z, [0x9be36a, 0xff9900, 0xffdd33, 0xffffff], 38);
+          noise(0.3, 0.45, 1500); tone(150, 0.25, 'sawtooth', 0.15, 45);
+          shake = Math.max(shake, 0.45);
+          pu.vy = curWorld.powerup.bounce;                         // quica depois de esmagar
+          scene.remove(o.mesh); obstacles.splice(i, 1);
+          continue;
+        }
+        if (P.y < top - 0.3 && invuln <= 0) return explode(P.x, P.y, cz);
+      }
+    }
   }
 
   // ---- míssil ----
-  if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
+  if ((!pu || pu.liz) && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
   if (warn) {
     warn.t += dt; beepT -= dt;
     if (beepT <= 0) { sfx.beep(); beepT = 0.22 - warn.t * 0.06; }
@@ -1379,7 +1403,7 @@ function update(dt) {
     missile.mesh.position.z = missile.z;
     missile.mesh.rotation.z += 6 * dt;
     if (!missile.passed && Math.abs(missile.z - cz) < 14) { missile.passed = true; sfx.whoosh(); }
-    if (!pu && invuln <= 0 && Math.abs(missile.z - cz) < 2.5 && Math.abs(missile.x - P.x) < (plane ? 4.4 : 1.7) && Math.abs(missile.y - P.y) < 4) return explode(P.x, P.y, cz);
+    if ((!pu || pu.liz) && invuln <= 0 && Math.abs(missile.z - cz) < 2.5 && Math.abs(missile.x - P.x) < (plane ? 4.4 : 1.7) && Math.abs(missile.y - P.y) < 4) return explode(P.x, P.y, cz);
     if (missile && missile.z > cz + 25) { scene.remove(missile.mesh); missile = null; }
   }
 
@@ -1759,6 +1783,10 @@ function timeReset() {                               // morreu / acabou a luta: 
   setTimeLook(0);
 }
 
+function worldTrack(w) {                             // música própria de um mundo (desert_world.js -> music)
+  if (!w._audio) { const a = new Audio(w.music); a.loop = true; a.volume = w.musicVolume ?? 0.55; w._audio = a; }
+  return w._audio;
+}
 function setMusic(t) {
   if (curMusic && curMusic !== t) curMusic.pause();
   curMusic = t;
@@ -3128,6 +3156,48 @@ function updatePortal(dt) {
 }
 
 
+/* ================= DESERTO: LAGARTO (no lugar do avião) ================= */
+// Configurado em desert_world.js -> powerup. Mesmo espaço do carro; ESPAÇO pula alto; cair em cima de algo explode o objeto.
+let lizardModel = null;
+function startLizard() {
+  pu = { liz: true, t: 0, vy: 0, prevY: 0 };
+  setModel();
+  burst(carObj.position.x, 1.5, cz, [0x9be36a, 0xd8ffb0, 0xffffff], 30, 6);
+  sfx.power();
+  hud.ammo.classList.remove('hidden');
+  say('LAGARTO! ESPAÇO para pular alto. Caindo em cima das coisas, elas explodem!', 4500);
+}
+function lizJump() {
+  if (state !== 'playing' || carObj.position.y > 0.05) return;
+  pu.vy = curWorld.powerup.jumpV;
+  tone(380, 0.18, 'triangle', 0.12, 900);
+}
+function updateLizard(dt) {
+  const L = curWorld.powerup, P = carObj.position;
+  pu.t += dt;
+  pu.prevY = P.y;
+  if (P.y > 0 || pu.vy > 0) {
+    pu.vy -= L.gravity * dt;
+    P.y += pu.vy * dt;
+    if (P.y <= 0) {
+      if (pu.vy < -8) { burst(P.x, 0.3, cz, [0xe9d08a, 0xf1dca8, 0xffffff], 12, 14); noise(0.15, 0.2, 1200); shake = Math.max(shake, 0.2); }
+      P.y = 0; pu.vy = 0;
+    }
+  }
+  carObj.rotation.x = Math.max(-0.4, Math.min(0.4, pu.vy * 0.01));
+  hud.ammo.textContent = `LAGARTO: ESPAÇO pula · ${Math.max(0, Math.ceil(L.duration - pu.t))}s`;
+  hud.ammo.classList.remove('empty');
+  if (pu.t > L.duration - L.blink) lizardModel.visible = Math.floor(pu.t * 8) % 2 === 0;   // pisca no fim, como o avião
+  if (pu.t >= L.duration && P.y <= 0.05) endLizard();
+}
+function endLizard() {
+  pu = null;
+  carObj.position.y = 0; carObj.rotation.x = 0;
+  setModel();
+  nextPU = rnd(40, 70); invuln = 1.5;
+  hud.ammo.classList.add('hidden');
+}
+
 /* ================= LOOP ================= */
 const clock = new THREE.Clock();
 function loop() {
@@ -3162,7 +3232,7 @@ function loop() {
   if (carObj) {
     const P = carObj.position, plane = mode === 'plane', boat = mode === 'boat';
     const k = 1 - Math.exp(-7 * dt);
-    let ty = P.y + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
+    let ty = (pu && pu.liz ? P.y * 0.5 : P.y) + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
     if (uw) { ty = -5.5; tOff = 12; }
     if (boss && boss.air) { ty = P.y + 5.5; tOff = 15; }
     const hd = portal ? carObj.rotation.y : 0, sn = Math.sin(hd), cs = Math.cos(hd);   // cena da curva: câmera atrás do carro, na direção dele
