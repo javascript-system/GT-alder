@@ -21,15 +21,17 @@ export const DesertWorld = {
       sunCol: 0xfff0c8,        // sol mais quente
       intro: 'MUNDO SECRETO: O DESERTO!',
     },
-    // Fase 2: alunos atiram-se atrás de você (ESPAÇO atira, igual à fase 2 normal) + buracos reais na pista.
-    // enemy = intervalo (s) entre alunos; craters = intervalo (m) entre fileiras de buracos. Cair num buraco = morte normal.
+    // Fase 2: você vira uma LAGARTIXA BEGE (sem arma). ESPAÇO pula: toque rápido = pulo baixo, segurando = pulo alto e longo.
+    // rifts  = intervalo (m) entre fendas; riftLen = comprimento de cada fenda (10-19 m; pulo baixo cobre ~14 m, pulo alto ~24 m).
+    // As fendas rasgam o mapa inteiro (chão e as 3 faixas) e embaixo é escuro. Cair = morte normal (alunos aparecem do outro lado).
+    // Obstáculos (galinha, capivara) dá para pular por cima; cacto é alto demais: desvie de faixa (A/D).
     2: {
-      finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [28, 52], missile: [12, 22],
-      enemy: [2.6, 4.4], enemySpeed: [9, 15],
-      craters: [34, 62],
+      finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [26, 50], missile: [12, 22], enemy: null,
+      gecko: true,
+      rifts: [55, 105], riftLen: [10, 19],
       sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
       final: true,             // ao chegar: tela de vitória. Para criar a fase 3, tire isto daqui e adicione 3: { ... }
-      intro: 'DESERTO FASE 2: ESPAÇO atira nos alunos. Cuidado com os buracos!',
+      intro: 'DESERTO FASE 2: você é uma lagartixa! ESPAÇO pula (segure para pular mais alto). Cuidado com as fendas!',
     },
   },
 
