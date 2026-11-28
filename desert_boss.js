@@ -1,0 +1,842 @@
+// desert_boss.js — FASE 5 (CHEFÃO) do mundo do deserto.
+// Caverna de lava (tudo feito em código), Leo (caça) e Henrique (lagartixa vermelha gigante).
+// O game.js só chama: begin(deLanding), update(dt) e clear(). Para ajustar a dificuldade, mexa nas constantes abaixo.
+const CH = 50, NCH = 8;                     // pedaços da caverna: comprimento (m) e quantidade
+const W = 34, CEIL = 64, CY = 26;           // meia largura, altura do teto e altura de voo (a lava fica em y = 0)
+const LANE = Array.from({ length: 9 }, (_, i) => (i - 4) * 3);   // as 9 filas
+const PHW = 1.5;                            // meia largura de colisão do jato
+const CRUISE = 86, MIN_SPD = 38, MAX_SPD = 118;
+const ROUND_TIME = [30, 32, 34, 36];        // segundos de luta antes de aparecer a próxima lagartixa dourada
+const MISSILES_PER_PICKUP = 1;              // mísseis ganhos a cada míssil pego (são 4 acertos no total: 2 em cada)
+const HITS_TO_KILL = 2;
+const END_TEXT = 'Aldemir se sacrificou por todos os professores, valeu a pena?';
+
+export function createDesertBoss(C) {
+  const THREE = C.THREE, keys = C.keys, rnd = C.rnd, pick = C.pick;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ease = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  let S = null, K = null, bossAudio = null;
+  const warnEls = [];
+
+  /* ================= recursos compartilhados (criados 1 vez) ================= */
+  function canvasTex(size, draw, rx = 1, ry = 1) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    draw(cv.getContext('2d'), size);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  function gridGeo(nu, nv, fn) {                       // malha nu x nv; fn(u, v, i) -> [x, y, z, uvU, uvV]
+    const pos = [], uv = [], idx = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const p = fn(i / nu, j / nv, i); pos.push(p[0], p[1], p[2]); uv.push(p[3], p[4]); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, c = a + nu + 1; idx.push(a, c, a + 1, a + 1, c, c + 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
+  function getKit() {
+    if (K) return K;
+    const rockTex = canvasTex(256, (g, s) => {
+      g.fillStyle = '#4a3f38'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 900; i++) { const v = (40 + Math.random() * 55) | 0; g.globalAlpha = 0.5; g.fillStyle = `rgb(${v + 16},${v + 8},${v})`; g.fillRect(Math.random() * s, Math.random() * s, 2 + Math.random() * 12, 2 + Math.random() * 12); }
+      g.globalAlpha = 1; g.strokeStyle = 'rgba(12,6,4,.75)'; g.lineWidth = 2;
+      for (let i = 0; i < 28; i++) { let x = Math.random() * s, y = Math.random() * s; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - 0.5) * 50; y += (Math.random() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); }
+    });
+    const lavaTex = canvasTex(512, (g, s) => {           // lava: brasa laranja com placas escuras de crosta e bordas incandescentes
+      g.fillStyle = '#ff5a00'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 600; i++) { g.globalAlpha = 0.35; g.fillStyle = Math.random() < 0.5 ? '#ffc030' : '#ff8a10'; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 2 + Math.random() * 8, 0, 6.3); g.fill(); }
+      g.globalAlpha = 1;
+      for (let i = 0; i < 46; i++) {
+        const cx = Math.random() * s, cy = Math.random() * s, r = 26 + Math.random() * 34, dark = Math.random() < 0.5 ? '#2a0a04' : '#3d1207';
+        const pts = Array.from({ length: 9 }, (_, k) => { const a = (k / 9) * 6.283, rr = r * (0.65 + Math.random() * 0.35); return [Math.cos(a) * rr, Math.sin(a) * rr]; });
+        for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) {
+          g.beginPath();
+          pts.forEach(([px, py], k) => (k ? g.lineTo(cx + ox + px, cy + oy + py) : g.moveTo(cx + ox + px, cy + oy + py)));
+          g.closePath(); g.fillStyle = dark; g.fill(); g.strokeStyle = 'rgba(255,200,70,.55)'; g.lineWidth = 3; g.stroke();
+        }
+      }
+    }, (2 * W + 20) / 40, 520 / 40);
+    const wallGeo = (side) => gridGeo(10, 14, (u, v, i) => {      // paredão irregular (periódico em z: emenda sem costura)
+      const z = -CH * u, y = -3 + (CEIL + 20) * v, jit = i > 0 && i < 10 ? Math.random() * 2 : 0;
+      const b = 4.5 + 2.4 * Math.sin(Math.PI * 4 * u + 1.3 * v + (side > 0 ? 1.7 : 0)) + 1.8 * Math.sin(Math.PI * 6 * u + 3 * v + 0.5) + jit;
+      return [side * (W - b), y, z, z / 18, y / 18];
+    });
+    const ceilGeo = () => gridGeo(10, 12, (u, v, i) => {
+      const x = (v - 0.5) * 2 * (W + 10), z = -CH * u, jit = i > 0 && i < 10 ? (Math.random() - 0.5) * 3 : 0;
+      return [x, CEIL + 2.5 * Math.sin(Math.PI * 4 * u + x * 0.09) + jit, z, z / 18, x / 18];
+    });
+    const add = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const body = new THREE.CylinderGeometry(0.32, 0.32, 3.2, 8); body.rotateX(Math.PI / 2);
+    const nose = new THREE.ConeGeometry(0.32, 1, 8); nose.rotateX(-Math.PI / 2); nose.translate(0, 0, -2.1);
+    const gy = new THREE.CylinderGeometry(1, 1.25, 1, 16, 1, true); gy.translate(0, 0.5, 0);
+    const ring = new THREE.RingGeometry(3.4, 4.8, 32); ring.rotateX(-Math.PI / 2);
+    K = {
+      rockMat: new THREE.MeshLambertMaterial({ map: rockTex, side: THREE.DoubleSide }),
+      pilMat: new THREE.MeshLambertMaterial({ map: rockTex, color: 0xb8a898 }),
+      lavaTex, lavaMat: new THREE.MeshBasicMaterial({ map: lavaTex }),
+      wallL: [0, 1, 2].map(() => wallGeo(-1)), wallR: [0, 1, 2].map(() => wallGeo(1)), ceil: [0, 1, 2].map(ceilGeo),
+      stal: new THREE.ConeGeometry(1, 1, 6), rockG: new THREE.DodecahedronGeometry(1, 0),
+      gyG: gy, gyOut: add(0xff7a18, 0.8), gyIn: add(0xffe080, 0.9), ringG: ring, ringMat: add(0xff2a1f, 0.85),
+      ghost: add(0xb04bff, 0.6),
+      mBody: body, mNose: nose, mBodyMat: new THREE.MeshBasicMaterial({ color: 0xd8d8e0 }), mNoseMat: new THREE.MeshBasicMaterial({ color: 0xff3a2a }),
+      glow: canvasTex(64, (g, s) => { const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); }),
+      crack: new THREE.MeshBasicMaterial({ color: 0x050302 }),
+      sand: new THREE.MeshLambertMaterial({ color: 0xc9a85a }), road: new THREE.MeshLambertMaterial({ color: 0x55565c }),
+    };
+    return K;
+  }
+
+  /* ================= utilidades ================= */
+  function tint(obj, hex, emi = 0) {                   // cor única (clona os materiais: os templates não mudam)
+    obj.traverse((m) => {
+      if (!m.isMesh) return;
+      const ms = [].concat(m.material).map((mt) => { const n = mt.clone(); n.map = null; n.color.setHex(hex); if (emi && n.emissive) n.emissive.setHex(emi); n.needsUpdate = true; return n; });
+      m.material = ms.length === 1 ? ms[0] : ms;
+    });
+    return obj;
+  }
+  function glowEm(obj, k) { obj.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((mt) => { if (mt.emissive) mt.emissive.setRGB(k, k * 0.7, k * 0.4); }); }); }
+  function glowSprite(hex, size) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: K.glow, color: hex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+    s.scale.set(size, size, 1);
+    return s;
+  }
+  function makeMissile() {                             // nariz para -Z, chama para +Z
+    const g = new THREE.Group(), f = C.makeFire(2.2, 0.35);
+    f.position.z = 1.6;
+    g.add(new THREE.Mesh(K.mBody, K.mBodyMat), new THREE.Mesh(K.mNose, K.mNoseMat), f);
+    g.userData.fire = f;
+    return g;
+  }
+  function mkWarn(txt = '!') { const e = document.createElement('div'); e.className = 'bwarn'; e.textContent = txt; document.body.appendChild(e); warnEls.push(e); return e; }
+  function dropWarn(e) { if (!e) return; e.remove(); const i = warnEls.indexOf(e); if (i >= 0) warnEls.splice(i, 1); }
+  function putWarn(e, x, y, z) {
+    if (!e) return;
+    const v = V3(x, y, z).project(C.camera), ok = v.z < 1 && Math.abs(v.x) < 1.15;
+    e.style.display = ok ? '' : 'none';
+    e.style.left = ((v.x + 1) / 2) * innerWidth + 'px';
+    e.style.top = ((1 - v.y) / 2) * innerHeight + 'px';
+  }
+  const zhit = (z, pz, R) => { const a = z - C.cz, b = pz - S.pcz; return Math.min(a, b) <= R && Math.max(a, b) >= -R; };   // colisão em z (varre o passo do frame)
+  const laneNear = (d = [-2, -1, 0, 0, 1, 2]) => clamp(C.lane + pick(d), 0, 8);
+  const alive = () => ['leo', 'hen'].filter((k) => !S.dead[k]);
+  const hits = () => S.hits.leo + S.hits.hen;
+
+  function die() {                                     // morreu: o game.js mostra "Aldemir morreu" (tela preta + mensagem)
+    if (S.over) return;
+    S.over = true;
+    S.gl.visible = false;
+    const P = C.carObj.position;
+    C.explode(P.x, Math.max(P.y, 1), C.cz);
+  }
+  const hurt = () => (S.phase === 'collapse' ? blast() : die());
+
+  /* ================= caverna ================= */
+  function buildCave() {
+    const cave = new THREE.Group(), cz = C.cz;
+    S.chunks = [];
+    for (let k = 0; k < NCH; k++) {
+      const c = new THREE.Group(), v = k % 3;
+      c.add(new THREE.Mesh(K.wallL[v], K.rockMat), new THREE.Mesh(K.wallR[v], K.rockMat), new THREE.Mesh(K.ceil[v], K.rockMat));
+      for (let i = 0; i < 6; i++) {                    // estalactites
+        const h = rnd(8, 22), r = rnd(2, 4.5), m = new THREE.Mesh(K.stal, K.rockMat);
+        m.scale.set(r, h, r); m.rotation.x = Math.PI; m.position.set(rnd(-W + 8, W - 8), CEIL + 1 - h / 2, -rnd(0, CH));
+        c.add(m);
+      }
+      for (let i = 0; i < 4; i++) {                    // estalagmites perto das paredes
+        const h = rnd(10, 32), r = rnd(2.5, 5), m = new THREE.Mesh(K.stal, K.rockMat);
+        m.scale.set(r, h, r); m.position.set((i % 2 ? 1 : -1) * rnd(22, 31), h / 2 - 2, -rnd(0, CH));
+        c.add(m);
+      }
+      c.position.z = cz + 60 - k * CH;
+      cave.add(c); S.chunks.push(c);
+    }
+    const lava = new THREE.Mesh(new THREE.PlaneGeometry(2 * W + 20, 520), K.lavaMat);
+    lava.rotation.x = -Math.PI / 2; cave.add(lava); S.lava = lava;
+    const n = 180, ep = new Float32Array(n * 3);       // brasas subindo
+    for (let i = 0; i < n; i++) ep.set([rnd(-W, W), rnd(0, CEIL), cz - rnd(0, 260)], i * 3);
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+    S.embers = new THREE.Points(eg, new THREE.PointsMaterial({ color: 0xff9a3c, size: 0.7, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    S.embers.frustumCulled = false;
+    cave.add(S.embers);
+    cave.visible = false;
+    S.cave = cave; S.root.add(cave);
+  }
+  function caveLook() {
+    const sc = C.scene;
+    sc.background = new THREE.Color(0x120402);
+    sc.fog.color.setHex(0x2a0c06); sc.fog.near = 45; sc.fog.far = 240;
+    C.hemi.color.setHex(0x8a7a78); C.hemi.groundColor.setHex(0xff6a20); C.hemi.intensity = 1.5;
+    C.sun.intensity = 0.35; C.sun.color.setHex(0xffb080);
+    C.ground.visible = false; C.road.visible = false;
+    if (C.stars) C.stars.visible = false;
+    if (C.streaks) C.streaks.visible = false;
+  }
+  function updCave(dt) {
+    const cz = C.cz;
+    S.chunks.forEach((c) => { if (c.position.z - CH > cz + 60) c.position.z -= NCH * CH; });
+    S.lava.position.set(0, 0, cz - 220);
+    K.lavaTex.offset.y = -(cz - 220) / 40 - S.time * 0.012;
+    const a = S.embers.geometry.attributes.position;
+    for (let i = 0; i < a.count; i++) {
+      let y = a.getY(i) + (3 + (i % 5)) * dt, z = a.getZ(i);
+      if (y > CEIL) y = 0;
+      if (z > cz + 25) z -= 285;
+      a.setY(i, y); a.setZ(i, z);
+    }
+    a.needsUpdate = true;
+  }
+
+  /* ================= personagens ================= */
+  function makeLeo() {                                 // Leo: caça escuro com chama (sem mostrar quem está dentro)
+    const g = new THREE.Group(), jet = tint(C.templates.jet.clone(true), 0x3a3f4c, 0x120406), f = C.makeFire(3.6, 0.8);
+    jet.scale.setScalar(1.4); f.position.set(0, 0.4, 3.4);
+    g.add(jet, f); g.userData.fire = f;
+    return g;
+  }
+  function makeLiz() {                                 // Henrique: lagartixa vermelha gigante com um jato nas costas
+    const root = new THREE.Group(), body = tint(C.templates.lizard.clone(true), 0xc4261d, 0x300403);
+    const sz = new THREE.Box3().setFromObject(body).getSize(V3()), k = 16 / Math.max(sz.x, sz.z, 0.01), h = sz.y * k;
+    body.scale.setScalar(k);
+    const jet = tint(C.templates.jet.clone(true), 0x40444f, 0x100508), f = C.makeFire(4, 0.9);
+    jet.scale.setScalar(1.8); jet.position.set(0, h * 0.9, 0); f.position.set(0, h * 0.9 + 0.3, 4.6);
+    root.add(body, jet, f); root.userData.fire = f;
+    return root;
+  }
+
+  /* ================= início / fim ================= */
+  function begin(fromLanding) {
+    clear();
+    getKit();
+    C.prep();                                          // modo avião (jato), faixa central, motor
+    const root = new THREE.Group();
+    C.scene.add(root);
+    S = {
+      root, phase: fromLanding ? 'crack' : 'fall', t: 0, time: 0, form: 'jet', over: false, pcz: C.cz,
+      hits: { leo: 0, hen: 0 }, dead: { leo: false, hen: false }, stock: 0, round: 0, roundT: ROUND_TIME[0],
+      lock: 0, grace: 0, lastLane: 4, roll: null, rise: null, y0: CEIL - 6, jv: 0,
+      cd: { msl: 3.5, prop: 6, gey: 14, clone: 20 },
+      rocks: [], geysers: [], clones: [], props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
+      gold: null, pk: null, salvo: null, lz: null, collapseIn: 0, deb: 0, gey: 0,
+    };
+    bossAudio = bossAudio || Object.assign(new Audio('desert_boss.mp3'), { loop: true, volume: 0.6 });
+    C.setMusic(bossAudio);
+    S.gl = tint(C.templates.lizard.clone(true), 0xffc928, 0x6a4a00);    // lagartixa dourada (você, no parkour)
+    S.gl.scale.setScalar(1.5); S.gl.visible = false; root.add(S.gl);
+    buildCave();
+    S.leo = { g: makeLeo(), x: 19, y: CY + 4, rz: -58, mode: 'idle', t: 0, cx: 0, D: 160, g1: 4, g2: 4, spawned: false, flash: 0 };
+    S.liz = { root: makeLiz(), x: -30, y: 28, z: C.cz - 80, mode: 'wall', side: -1, t: 0, next: 8, slam: 1, lt: 0, wz: 0, x0: 0, y0: 0, warn: null, flash: 0, e: new THREE.Euler(), q: new THREE.Quaternion() };
+    S.liz.root.quaternion.setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2, 'YXZ'));
+    S.liz.root.position.set(S.liz.x, S.liz.y, S.liz.z);
+    root.add(S.leo.g, S.liz.root);
+    S.leo.g.visible = S.liz.root.visible = false;
+    const P = C.carObj.position;
+    C.lane = 4; S.lastLane = 4;
+    D.on = true;
+    if (fromLanding) {
+      P.set(0, 0, C.cz); C.carObj.rotation.set(0, 0, 0);
+      S.cracks = new THREE.Group(); root.add(S.cracks);
+      for (let i = 0; i < 9; i++) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 1), K.crack);
+        c.position.set(P.x + rnd(-7, 7), 0.06, P.z - rnd(2, 40)); c.rotation.y = rnd(-0.7, 0.7); c.userData.len = rnd(14, 40); c.scale.z = 0.01;
+        S.cracks.add(c);
+      }
+    } else {
+      enterCave();
+      C.setFade('#000', 1, 0); setTimeout(() => C.setFade('#000', 0, 800), 80);
+    }
+    C.say('CHEFÃO: a caverna é a sua última chance!', 4000);
+  }
+  function enterCave() {                               // sai da cena da rua e entra na caverna, já em queda
+    if (S.tiles) { S.root.remove(S.tiles); S.tiles = null; }
+    if (S.cracks) { S.root.remove(S.cracks); S.cracks = null; }
+    caveLook(); S.cave.visible = true;
+    S.leo.g.visible = S.liz.root.visible = true;
+    const P = C.carObj.position;
+    P.set(LANE[4], S.y0, C.cz);
+    C.carObj.rotation.set(-1.15, 0, 0);
+    S.phase = 'fall'; S.t = 0; C.speed = 50;
+    C.setFade('#000', 0, 600); C.camSnap(); C.shake(0.6);
+  }
+  function clear() {
+    if (S) { C.scene.remove(S.root); }
+    warnEls.slice().forEach(dropWarn);
+    S = null; D.on = false;
+    C.setFade('#000', 0, 0);
+  }
+
+  /* ================= cena da rua quebrando (vindo do pouso da fase 4) ================= */
+  function startTiles() {
+    const P = C.carObj.position, geo = new THREE.BoxGeometry(8, 3, 8);
+    S.tiles = new THREE.Group(); S.tl = [];
+    C.ground.visible = false;
+    for (let ix = -6; ix < 6; ix++) for (let iz = 0; iz < 22; iz++) {
+      const x = ix * 8 + 4, z = P.z + 36 - iz * 8 - 4, m = new THREE.Mesh(geo, Math.abs(x) < 8 ? K.road : K.sand);
+      m.position.set(x, -1.5, z); S.tiles.add(m);
+      S.tl.push({ m, vy: 0, delay: Math.hypot(x - P.x, z - P.z) * 0.014 + Math.random() * 0.2, rx: rnd(-2, 2), rz: rnd(-2, 2) });
+    }
+    S.root.add(S.tiles);
+    C.sfx.boom();
+  }
+  function updCrack(dt) {
+    const P = C.carObj.position, t = S.t;
+    C.speed = Math.max(0, 10 - t * 5); C.cz -= C.speed * dt; P.z = C.cz;
+    C.shake(0.2 + 0.5 * Math.min(1, t / 1.5));
+    if (!S.rumb) { S.rumb = true; C.noise(2.2, 0.5, 160); }
+    S.cracks.children.forEach((c) => { c.scale.z = Math.max(0.01, c.userData.len * ease(t / 1.1)); });
+    if (t >= 1 && !S.tiles) startTiles();
+    if (S.tl) S.tl.forEach((o) => { if (t - 1 > o.delay) { o.vy += 34 * dt; o.m.position.y -= o.vy * dt; o.m.rotation.x += o.rx * dt; o.m.rotation.z += o.rz * dt; } });
+    if (t >= 1.3) { S.jv += 26 * dt; P.y -= S.jv * dt; C.carObj.rotation.x = -Math.min(0.9, (t - 1.3) * 0.8); }
+    if (t >= 2.3 && !S.fadeOut) { S.fadeOut = true; C.setFade('#000', 1, 450); }
+    if (t >= 2.9) enterCave();
+  }
+
+  /* ================= jogador: jato ================= */
+  function updJet(dt) {
+    const P = C.carObj.position, car = C.carObj, ph = S.phase;
+    let sp = C.speed;
+    if (ph === 'fall') sp += (CRUISE - sp) * Math.min(1, 1.5 * dt);
+    else if (ph === 'collapse' || ph === 'final') sp = Math.max(24, sp - (S.t > 1.2 ? 16 : 6) * dt);   // sem combustível: perde velocidade
+    else {
+      if (keys['w'] || keys['arrowup']) sp += 30 * dt;
+      else if (keys['s'] || keys['arrowdown']) sp -= 55 * dt;
+      else sp += Math.sign(CRUISE - sp) * Math.min(Math.abs(CRUISE - sp), 14 * dt);
+      sp = clamp(sp, MIN_SPD, MAX_SPD);
+    }
+    C.speed = sp; C.cz -= sp * dt; P.z = C.cz;
+    const tx = LANE[C.lane];
+    P.x += (tx - P.x) * Math.min(1, 11 * dt);
+    if (C.lane !== S.lastLane) { S.roll = { t: 0, dir: Math.sign(C.lane - S.lastLane) || 1 }; S.lastLane = C.lane; }   // giro ao trocar de faixa
+    let ang = (P.x - tx) * 0.06;
+    if (S.roll) { S.roll.t += dt; const u = S.roll.t / 0.5; ang -= S.roll.dir * Math.PI * 2 * ease(u); if (u >= 1) S.roll = null; }
+    car.rotation.z = ang;
+    if (ph === 'fall') {                               // cai pelo buraco e recupera o controle
+      const u = clamp(S.t / 2, 0, 1);
+      P.y = CY + (S.y0 - CY) * (1 - u) * (1 - u);
+      car.rotation.x = -1.15 * Math.pow(1 - u, 1.5);
+      if (u >= 1) { S.phase = 'fight'; S.grace = 2.5; car.rotation.x = 0; C.say('Você recuperou o controle! W/S: velocidade · A/D: trocar de faixa', 4500); }
+    } else if (S.rise) {                               // voltando a ser caça depois do parkour
+      S.rise.t += dt;
+      const u = S.rise.t / 1.3;
+      P.y = S.rise.y0 + (CY - S.rise.y0) * ease(u);
+      car.rotation.x = 0.4 * Math.sin(Math.PI * clamp(u, 0, 1));
+      if (u >= 1) S.rise = null;
+    } else if (ph === 'collapse' || ph === 'final') {
+      const k = Math.max(0, S.t - 1.8);                // planando: afunda cada vez mais rápido
+      if (ph === 'collapse' && k > 0) P.y -= (1.5 + 1.1 * k) * dt;
+      car.rotation.x = -Math.min(0.6, k * 0.12);
+      if (ph === 'collapse' && P.y <= 1.8) blast();
+    } else { P.y = CY + Math.sin(S.time * 2.2) * 0.25; car.rotation.x = Math.sin(S.time * 1.7) * 0.02; }
+  }
+
+  /* ================= jogador: lagartixa dourada (parkour) ================= */
+  function startParkour() {
+    clearHazards();
+    S.phase = 'parkour'; S.form = 'lz'; S.roll = null;
+    const P = C.carObj.position;
+    C.jetModel.visible = false; C.engine(false);
+    C.carObj.rotation.set(0, 0, 0);
+    S.gl.visible = true; S.gl.position.copy(P);
+    S.lz = { vy: 0, grounded: false, hold: 0, spd: 22, coy: 0, want: 0 };
+    if (S.gold) { S.root.remove(S.gold.g); S.gold = null; }
+    buildCourse();
+    C.speed = S.lz.spd;
+    C.sfx.power();
+    C.say('Você virou a LAGARTIXA! ESPAÇO pula (segure para pular mais alto), A/D troca de pilar. Não caia na lava!', 6000);
+  }
+  function buildCourse() {
+    const cz = C.cz, round = S.round;
+    const addP = (c0, c1, z0, z1, top) => {
+      const x0 = -13.5 + 9 * c0, x1 = -13.5 + 9 * (c1 + 1), m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, top + 6, z0 - z1), K.pilMat);
+      m.position.set((x0 + x1) / 2, (top - 6) / 2, (z0 + z1) / 2);
+      S.root.add(m); S.pil.push({ m, x0, x1, z0, z1, top });
+    };
+    let z = cz + 6, top = 12, last = [0, 1, 2];
+    addP(0, 2, z, z - 64, 12); z -= 64;
+    const rows = 7 + round * 2;
+    for (let r = 0; r < rows; r++) {
+      z -= rnd(8, Math.min(24, 13 + round * 3 + r * 0.9));
+      const len = rnd(11, 19);
+      const opts = [[0], [1], [2], [0, 1], [1, 2], [0, 2]].filter((cols) => cols.some((c) => last.some((l) => Math.abs(c - l) <= 1)));
+      const cols = pick(opts.filter((c) => c.length === 1).concat(opts));
+      top = clamp(top + pick([-3, -2, 0, 2, 3, 4]), 8, 17);
+      cols.forEach((c) => addP(c, c, z, z - len, top));
+      last = cols; z -= len;
+    }
+    z -= 12;
+    addP(0, 2, z, z - 48, 12);
+    const g = makeMissile();                           // o míssil no fim do parkour
+    g.rotation.x = Math.PI / 2; g.scale.setScalar(1.8);
+    const gs = glowSprite(0xff5030, 9); g.add(gs);
+    g.position.set(0, 14.5, z - 24); S.root.add(g);
+    S.pk = { g, x: 0, y: 14.5, z: z - 24 };
+  }
+  function updLizard(dt) {
+    const P = C.carObj.position, L = S.lz, gl = S.gl, py = P.y;
+    if (keys['w'] || keys['arrowup']) L.spd += 20 * dt; else if (keys['s'] || keys['arrowdown']) L.spd -= 28 * dt; else L.spd += (22 - L.spd) * Math.min(1, 3 * dt);
+    L.spd = clamp(L.spd, 14, 30);
+    C.speed = L.spd; C.cz -= L.spd * dt; P.z = C.cz;
+    P.x += (LANE[C.lane] - P.x) * Math.min(1, 11 * dt);
+    L.coy = L.grounded ? 0.09 : L.coy - dt;
+    if (L.want > 0) {
+      L.want -= dt;
+      if (L.coy > 0) { L.vy = 15; L.grounded = false; L.coy = 0; L.hold = 0.35; L.want = 0; C.sfx.pop(); }
+    }
+    if (!L.grounded) {                                 // segurar ESPAÇO anula a gravidade por um instante: pulo mais alto
+      if (L.hold > 0 && keys[' '] && L.vy > 0) L.hold -= dt; else { L.hold = 0; L.vy -= 40 * dt; }
+      P.y += L.vy * dt;
+    }
+    let sup = null, crash = false;
+    for (const p of S.pil) {
+      if (P.z > p.z0 + 0.4 || P.z < p.z1 - 0.4 || P.x < p.x0 - 0.3 || P.x > p.x1 + 0.3) continue;
+      if (py >= p.top - 0.1 && P.y <= p.top && L.vy <= 0) sup = p;
+      else if (P.y < p.top - 0.7) crash = true;        // bateu na lateral de um pilar mais alto
+    }
+    if (crash && !sup) return die();
+    if (sup) { P.y = sup.top; L.vy = 0; if (!L.grounded) { L.grounded = true; C.shake(0.15); } }
+    else if (L.grounded) { L.grounded = false; L.vy = 0; L.hold = 0; }
+    if (P.y < 1.2) return die();                       // caiu na lava
+    gl.position.set(P.x, P.y + (L.grounded ? Math.abs(Math.sin(S.time * 16)) * 0.18 : 0), P.z);
+    gl.rotation.x = clamp(L.vy * 0.025, -0.5, 0.5);
+    if (S.pk) {
+      const k = S.pk;
+      k.g.rotation.y += 2 * dt; k.g.position.y = k.y + Math.sin(S.time * 3) * 0.5;
+      if (Math.abs(k.z - C.cz) < 3.4 && Math.abs(k.x - P.x) < 4.6 && Math.abs(k.y - P.y) < 5) endParkour();
+    }
+  }
+  function endParkour() {                              // pegou o míssil: volta a ser o caça
+    const P = C.carObj.position;
+    S.root.remove(S.pk.g); S.pk = null;
+    S.gl.visible = false; C.jetModel.visible = true; C.engine(true);
+    S.form = 'jet'; S.phase = 'fight'; S.stock = MISSILES_PER_PICKUP;
+    S.rise = { t: 0, y0: P.y }; C.speed = 55;
+    S.grace = 1.5; S.lock = 1.5; S.cd.msl = 3; S.cd.gey = Math.max(S.cd.gey, 8); S.cd.clone = Math.max(S.cd.clone, 12);
+    C.sfx.power(); C.camSnap();
+    C.say('MÍSSIL PRONTO! Aperte ESPAÇO para atirar!', 4500);
+  }
+  function updCourse() {
+    for (let i = S.pil.length - 1; i >= 0; i--) if (S.pil[i].z1 > C.cz + 70) { S.root.remove(S.pil[i].m); S.pil.splice(i, 1); }
+  }
+
+  /* ================= tiro do jogador / morte dos inimigos ================= */
+  function fireMissile() {
+    const al = alive();
+    if (S.form !== 'jet' || S.stock <= 0 || !al.length || S.phase !== 'fight') return;
+    S.stock--;
+    const g = makeMissile(), P = C.carObj.position;
+    g.position.set(P.x, P.y - 0.6, P.z - 2);
+    S.root.add(g);
+    S.shots.push({ g, tgt: pick(al), vel: V3(0, 0, -C.speed), life: 5 });
+    C.sfx.shoot(); C.sfx.whoosh();
+    if (S.stock === 0) S.roundT = ROUND_TIME[Math.min(S.round, 3)];
+  }
+  const tgtPos = (k) => (k === 'leo' ? S.leo.g.position : S.liz.root.position);
+  function updShots(dt) {
+    for (let i = S.shots.length - 1; i >= 0; i--) {
+      const s = S.shots[i];
+      s.life -= dt;
+      if (S.dead[s.tgt]) s.tgt = alive()[0] || null;
+      if (!s.tgt || s.life <= 0) { C.burst(s.g.position.x, s.g.position.y, s.g.position.z, [0xffaa33, 0x888888], 14); S.root.remove(s.g); S.shots.splice(i, 1); continue; }
+      const d = tgtPos(s.tgt).clone().sub(s.g.position), dist = d.length();
+      if (dist < (s.tgt === 'leo' ? 6 : 9)) { hitTarget(s.tgt, s.g.position); S.root.remove(s.g); S.shots.splice(i, 1); continue; }
+      d.multiplyScalar(210 / dist);
+      s.vel.lerp(d, Math.min(1, 4 * dt));
+      s.g.position.addScaledVector(s.vel, dt);
+      s.g.lookAt(s.g.position.clone().sub(s.vel));
+      s.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+    }
+  }
+  function hitTarget(who, at) {
+    S.hits[who]++;
+    C.burst(at.x, at.y, at.z, [0xff3300, 0xff9900, 0xffdd33, 0xffffff], 40, 10);
+    C.sfx.boom(); C.shake(0.9);
+    (who === 'leo' ? S.leo : S.liz).flash = 1;
+    S.round = hits();
+    S.roundT = ROUND_TIME[Math.min(S.round, 3)];
+    if (S.hits[who] >= HITS_TO_KILL) killTarget(who);
+    C.say(`Acertou! ${hits()}/${HITS_TO_KILL * 2}`, 1800);
+  }
+  function killTarget(who) {                           // cai na lava com o aluno dentro; o som dele vai baixando até explodir
+    S.dead[who] = true;
+    if (who === 'leo') S.salvo = null;
+    const o = who === 'leo' ? S.leo.g : S.liz.root, nm = who === 'leo' ? 'leonardo' : 'henrique';
+    const sp = C.makeStudent(nm, 6);
+    S.root.add(sp);
+    const vy0 = 4, y0 = o.position.y, T = (vy0 + Math.sqrt(vy0 * vy0 + 22 * Math.max(1, y0 - 1.5))) / 11;
+    const a = C.students[nm] && C.students[nm].audio;
+    if (a) { a.currentTime = 0; a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = false; a.playbackRate = 1; a.volume = 0.9; a.play().catch(() => {}); }
+    if (S.liz.warn) { dropWarn(S.liz.warn); S.liz.warn = null; }
+    S.wrecks.push({ who, g: o, sp, x: o.position.x, y: y0, rz: o.position.z - C.cz, vy: vy0, vx: rnd(-3, 3), t: 0, T, spin: rnd(-1.5, 1.5), a });
+  }
+  function updWrecks(dt) {
+    for (let i = S.wrecks.length - 1; i >= 0; i--) {
+      const w = S.wrecks[i];
+      w.t += dt; w.vy -= 11 * dt; w.y += w.vy * dt; w.x += w.vx * dt;
+      const z = C.cz + w.rz;
+      w.g.position.set(w.x, w.y, z);
+      w.g.rotation.z += w.spin * dt; w.g.rotation.x -= 0.5 * dt;
+      w.sp.position.set(w.x + 1, w.y + 4, z + 2); w.sp.rotation.z += w.spin * 0.4 * dt;
+      C.burst(w.x, w.y, z, [0x222222, 0xff7a1a], 2, -3);
+      if (w.a) { w.a.volume = Math.max(0, 0.9 * (1 - w.t / w.T)); w.a.playbackRate = Math.max(0.5, 1 - 0.5 * (w.t / w.T)); }
+      if (w.y <= 1.5) {
+        C.burst(w.x, 2, z, [0xff3300, 0xff9900, 0xffdd33, 0x444444], 90, 14);
+        C.burst(w.x, 4, z, [0xff5a14, 0xffe080], 50, 6);
+        C.sfx.boom(); C.shake(1.4); C.setFade('#fff3d0', 0.5, 0); setTimeout(() => C.setFade('#fff3d0', 0, 500), 70);
+        if (w.a) w.a.pause();
+        S.root.remove(w.g, w.sp); S.wrecks.splice(i, 1);
+        if (S.dead.leo && S.dead.hen && !S.wrecks.length) S.collapseIn = 1.6;
+      }
+    }
+    if (S.collapseIn > 0 && (S.collapseIn -= dt) <= 0 && S.phase === 'fight') startCollapse();
+  }
+
+  /* ================= Leo (caça): mísseis e clones roxos ================= */
+  function updLeo(dt) {
+    const L = S.leo;
+    if (S.dead.leo) return;
+    L.t += dt;
+    let tx = 19 + Math.sin(S.time * 0.8) * 3, tz = -58 + Math.sin(S.time * 0.5) * 7, ty = CY + 4 + Math.sin(S.time * 1.2) * 2, k = 2.2;
+    if (L.mode === 'clone') {                          // entra na sua frente e cria os clones
+      tx = L.cx; tz = -L.D; ty = CY; k = 5;
+      if (!L.spawned && ((Math.abs(L.rz + L.D) < 12 && Math.abs(L.x - L.cx) < 4) || L.t > 2.5)) {
+        L.spawned = true; L.t = 0;
+        const z = C.cz + L.rz;
+        spawnCloneRow(z, L.g1); spawnCloneRow(z - 45, L.g2);
+        C.tone(220, 0.6, 'sawtooth', 0.14, 700); C.noise(0.5, 0.25, 2500);
+      }
+      if (L.spawned && L.t > 0.9) { L.mode = 'idle'; S.lock = Math.max(S.lock, 1); }
+    }
+    k = Math.min(1, k * dt);
+    L.x += (tx - L.x) * k; L.y += (ty - L.y) * k; L.rz += (tz - L.rz) * k;
+    L.g.position.set(L.x, L.y, C.cz + L.rz);
+    L.g.rotation.z = -(tx - L.x) * 0.08; L.g.rotation.x = Math.sin(S.time * 1.5) * 0.04;
+    L.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+    if (L.flash > 0) { L.flash -= dt * 4; glowEm(L.g, Math.max(0, L.flash)); }
+    if (S.salvo) {                                     // rajada de mísseis que vão lá longe
+      S.salvo.t -= dt;
+      if (S.salvo.t <= 0) {
+        const m = makeMissile();
+        m.position.copy(L.g.position); S.root.add(m);
+        S.outs.push({ g: m, z: m.position.z });
+        C.sfx.shoot();
+        S.salvo.t = 0.3;
+        if (--S.salvo.n <= 0) S.salvo = null;
+      }
+    }
+  }
+  function startClone() {
+    const L = S.leo;
+    L.mode = 'clone'; L.t = 0; L.spawned = false; L.D = Math.max(150, C.speed * 1.85);
+    L.g1 = clamp(C.lane + pick([-3, -2, 2, 3]), 0, 8);
+    L.g2 = clamp(L.g1 + pick([-2, -1, 1, 2]), 0, 8);
+    L.cx = LANE[L.g1];
+    C.say('O caça está criando clones! Passe pela faixa livre!', 2500);
+  }
+  function spawnCloneRow(z, gap) {                     // todas as faixas ocupadas por clones roxos, menos uma
+    for (let l = 0; l < 9; l++) {
+      if (l === gap) continue;
+      const m = C.templates.jet.clone(true);
+      m.traverse((o) => { if (o.isMesh) o.material = K.ghost; });
+      m.position.set(LANE[l], CY, z); m.scale.setScalar(0.01);
+      S.root.add(m); S.clones.push({ m, x: LANE[l], z, pz: z, pop: 0 });
+      C.burst(LANE[l], CY, z, [0xb04bff, 0xe6b0ff], 5, 3);
+    }
+  }
+  function updClones(dt) {
+    K.ghost.opacity = 0.45 + 0.2 * Math.sin(S.time * 20);
+    const P = C.carObj.position;
+    for (let i = S.clones.length - 1; i >= 0; i--) {
+      const c = S.clones[i];
+      c.pop = Math.min(1, c.pop + dt * 4); c.m.scale.setScalar(1.15 * ease(c.pop) + 0.01);
+      c.m.position.y = CY + Math.sin(S.time * 5 + c.x) * 0.3;
+      if (c.z - C.cz > 25) { S.root.remove(c.m); S.clones.splice(i, 1); continue; }
+      if (c.pop > 0.5 && zhit(c.z, c.pz, 2.2) && Math.abs(c.x - P.x) < PHW + 0.8 && Math.abs(P.y - CY) < 4) return hurt();
+    }
+  }
+  function updMissiles(dt) {
+    const P = C.carObj.position;
+    for (let i = S.outs.length - 1; i >= 0; i--) {     // saem do caça e somem na distância
+      const o = S.outs[i];
+      o.z -= 170 * dt; o.g.position.z = o.z; o.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+      if (o.z < C.cz - 250) {
+        S.root.remove(o.g); S.outs.splice(i, 1);
+        if (S.warns.length < 4) S.warns.push({ lane: laneNear(), t: 0, el: mkWarn(), beep: 0 });
+      }
+    }
+    for (let i = S.warns.length - 1; i >= 0; i--) {    // sinal "!" e depois o míssil cai em cima da faixa
+      const w = S.warns[i];
+      w.t += dt; w.beep -= dt;
+      putWarn(w.el, LANE[w.lane], CY + 2, C.cz - 45);
+      if (w.beep <= 0) { C.sfx.beep(); w.beep = Math.max(0.1, 0.24 - w.t * 0.1); }
+      if (w.t >= 1.15) {
+        dropWarn(w.el); S.warns.splice(i, 1);
+        const m = makeMissile(); m.rotation.y = Math.PI;
+        const z = C.cz - 170;
+        m.position.set(LANE[w.lane], CY + 14, z); S.root.add(m);
+        S.ins.push({ g: m, x: LANE[w.lane], z, pz: z });
+      }
+    }
+    for (let i = S.ins.length - 1; i >= 0; i--) {
+      const m = S.ins[i];
+      m.pz = m.z; m.z += 120 * dt;
+      const rel = m.z - C.cz;
+      m.g.position.set(m.x, CY + clamp(-rel - 10, 0, 160) * 0.09, m.z);
+      m.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+      if (zhit(m.z, m.pz, 3) && Math.abs(m.x - P.x) < PHW + 0.7 && Math.abs(m.g.position.y - P.y) < 3.5) return hurt();
+      if (rel > 25) { S.root.remove(m.g); S.ins.splice(i, 1); }
+    }
+  }
+
+  /* ================= Henrique (lagartixa gigante): paredes, teto, pulos ================= */
+  function updLiz(dt) {
+    const Z = S.liz, P = C.carObj.position, cz = C.cz;
+    if (S.dead.hen) return;
+    Z.t += dt;
+    let tx, ty, wz = null, rzAng = 0, ry = 0, rz = 0;
+    if (Z.mode === 'wall' || Z.mode === 'crouch') {
+      tx = Z.side * (W - 3.5); ty = 24 + 14 * Math.sin(S.time * 0.6); rz = -(82 + 16 * Math.sin(S.time * 0.4)); rzAng = Z.side * Math.PI / 2;
+      if (Z.mode === 'crouch') {
+        wz = Z.wz;
+        if (Z.warn) putWarn(Z.warn, Z.x, Z.y + 4, Z.z);
+        if (Z.t > 0.9) {                               // pula para a parede do outro lado
+          Z.mode = 'leap'; Z.lt = 0; Z.x0 = Z.x; Z.y0 = Z.y;
+          C.sfx.whoosh();
+        }
+      }
+    } else if (Z.mode === 'ceil') {
+      tx = 8 * Math.sin(S.time * 0.5); ty = CEIL - 2; rz = -Math.max(75, C.speed * 1.7); rzAng = Math.PI;
+      if ((Z.slam -= dt) <= 0) { slam(); Z.slam = rnd(0.9, 1.3); }
+      if (Z.t > 6.5) { Z.mode = 'wall'; Z.side = pick([-1, 1]); Z.t = 0; }
+    }
+    const k = Math.min(1, 3 * dt);
+    if (Z.mode === 'leap') {
+      Z.lt += dt;
+      const u = Z.lt / 1.5, x1 = -Z.side * (W - 3.5);
+      Z.x = Z.x0 + (x1 - Z.x0) * Math.min(1, u);
+      Z.y = CY + (Z.y0 - CY) * (1 - Math.sin(Math.PI * Math.min(1, u)));
+      Z.z = Z.wz; ry = x1 > Z.x0 ? -Math.PI / 2 : Math.PI / 2;
+      if (zhit(Z.z, Z.z, 4.6) && Math.abs(Z.x - P.x) < 9.5 && Math.abs(Z.y - P.y) < 5) return hurt();
+      if (u >= 1) { Z.mode = 'wall'; Z.side = -Z.side; Z.t = 0; if (Z.warn) { dropWarn(Z.warn); Z.warn = null; } C.shake(0.7); C.sfx.crate(); }
+    } else {
+      const kz = Z.mode === 'crouch' ? Math.min(1, 6 * dt) : k;
+      Z.x += (tx - Z.x) * k; Z.y += (ty - Z.y) * k;
+      Z.z += ((wz !== null ? wz : cz + rz) - Z.z) * kz;
+    }
+    Z.root.position.set(Z.x, Z.y, Z.z);
+    Z.e.set(0, ry, rzAng, 'YXZ'); Z.q.setFromEuler(Z.e);
+    Z.root.quaternion.slerp(Z.q, Math.min(1, 6 * dt));
+    Z.root.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+    if (Z.flash > 0) { Z.flash -= dt * 4; glowEm(Z.root, Math.max(0, Z.flash)); }
+  }
+  function startLeap() {
+    const Z = S.liz;
+    Z.mode = 'crouch'; Z.t = 0;
+    Z.wz = C.cz - clamp(C.speed * (1.65 + rnd(-0.15, 0.2)), 90, 190);   // ela chega no meio do caminho quando você chegar: freie, acelere ou desvie
+    Z.warn = mkWarn();
+    C.sfx.growl();
+  }
+  function slam() {                                    // bate no teto: caem pedras e estalactites
+    const Z = S.liz;
+    C.shake(0.5); C.sfx.crate();
+    C.burst(Z.x, CEIL - 3, Z.z, [0x8a7a6a, 0x5a4a3a], 12, 8);
+    const n = S.round >= 2 ? 2 : 1 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) spawnRock(laneNear(), Math.random() < 0.4 ? 'spike' : 'rock', Z.z - rnd(0, 6));
+  }
+  function spawnRock(lane, kind, z) {                  // a queda é calculada para a pedra cruzar a sua altura quando você chegar
+    const T = (C.cz - z) / Math.max(30, C.speed);
+    if (T < 0.7) return;
+    const y0 = CEIL - 6, g = (2 * (y0 - CY)) / (T * T), spike = kind === 'spike', r = spike ? 1.7 : rnd(2.6, 3.6);
+    const m = new THREE.Mesh(spike ? K.stal : K.rockG, K.rockMat);
+    if (spike) { m.scale.set(r, 9, r); m.rotation.x = Math.PI; } else m.scale.set(r, r * 0.85, r);
+    m.position.set(LANE[lane], y0, z); S.root.add(m);
+    S.rocks.push({ m, x: LANE[lane], y: y0, z, pz: z, vy: 0, g, r, hh: spike ? 4.5 : r, spike, w: mkWarn() });
+  }
+  function updRocks(dt) {
+    const P = C.carObj.position;
+    for (let i = S.rocks.length - 1; i >= 0; i--) {
+      const o = S.rocks[i];
+      o.pz = o.z; o.vy -= o.g * dt; o.y += o.vy * dt;
+      o.m.position.y = o.y;
+      if (!o.spike) { o.m.rotation.x += dt; o.m.rotation.z += dt * 0.7; }
+      const rel = o.z - C.cz;
+      if (o.w) { if (rel < -10) putWarn(o.w, o.x, CY + 2, C.cz - 45); else { dropWarn(o.w); o.w = null; } }
+      if (zhit(o.z, o.pz, 2.4 + o.r * 0.6) && Math.abs(o.x - P.x) < o.r * 0.8 + PHW && Math.abs(o.y - P.y) < o.hh + 1.8) return hurt();
+      if (o.y < 1 || rel > 25) {
+        if (o.y < 1) C.burst(o.x, 2, o.z, [0xff5a14, 0xffb030], 10, 8);
+        dropWarn(o.w); S.root.remove(o.m); S.rocks.splice(i, 1);
+      }
+    }
+  }
+
+  /* ================= jato de lava (3 faixas) e bichos ================= */
+  function spawnGeyser(lane) {
+    const g = new THREE.Group(), out = new THREE.Mesh(K.gyG, K.gyOut), inn = new THREE.Mesh(K.gyG, K.gyIn), ring = new THREE.Mesh(K.ringG, K.ringMat);
+    out.scale.set(4.4, 0.01, 4.4); inn.scale.set(2.6, 0.01, 2.6); ring.position.y = 0.4;
+    g.add(out, inn, ring);
+    const z = C.cz - Math.max(60, C.speed * 2.35);
+    g.position.set(LANE[lane], 0, z); S.root.add(g);
+    S.geysers.push({ g, out, inn, ring, x: LANE[lane], z, t: 0, w: mkWarn('!'), boom: false });
+    C.noise(1.6, 0.35, 180);
+  }
+  function updGeysers(dt) {
+    const P = C.carObj.position;
+    for (let i = S.geysers.length - 1; i >= 0; i--) {
+      const o = S.geysers[i];
+      o.t += dt;
+      if (o.t < 1.5) {
+        C.shake(0.5);                                  // tudo treme
+        o.ring.visible = true; const s = 1 + 0.15 * Math.sin(o.t * 14); o.ring.scale.set(s, 1, s);
+        putWarn(o.w, o.x, CY + 2, C.cz - 45);
+      } else if (o.w) { dropWarn(o.w); o.w = null; o.ring.visible = false; }
+      if (o.t >= 1.5) {
+        if (!o.boom) { o.boom = true; C.burst(o.x, 4, o.z, [0xff5a14, 0xffb030, 0xffe080], 28, 6); C.shake(1); C.sfx.boom(); }
+        const h = 70 * Math.min(1, (o.t - 1.5) / 0.25) * (o.t < 2.9 ? 1 : Math.max(0.01, 1 - (o.t - 2.9) / 0.4));
+        o.out.scale.y = o.inn.scale.y = Math.max(0.01, h);
+      }
+      if (o.t > 1.6 && o.t < 3 && zhit(o.z, o.z, 5) && Math.abs(o.x - P.x) < 4.4 + PHW) return hurt();
+      if (o.t > 3.3) { dropWarn(o.w); S.root.remove(o.g); S.geysers.splice(i, 1); }
+    }
+  }
+  function spawnProps() {                              // poucas galinhas e capivaras
+    const n = Math.random() < 0.3 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const kind = pick(['chicken', 'capybara']), m = new THREE.Group(), f = C.makeFire();
+      m.add(C.templates[kind].clone(true)); m.scale.setScalar(1.6);
+      f.position.set(0, 0.9, 1.6); m.add(f);
+      const lane = Math.floor(rnd(0, 9)), z = C.cz - 180 - i * 8;
+      m.position.set(LANE[lane], CY, z); S.root.add(m);
+      S.props.push({ m, x: LANE[lane], z, pz: z, f });
+    }
+  }
+  function updProps(dt) {
+    const P = C.carObj.position;
+    for (let i = S.props.length - 1; i >= 0; i--) {
+      const o = S.props[i];
+      o.m.position.y = CY + Math.sin(S.time * 3 + o.x) * 0.4; o.f.scale.z = 0.7 + Math.random() * 0.8;
+      if (zhit(o.z, o.pz, 1.6 + 1.5) && Math.abs(o.x - P.x) < 1.6 + PHW && Math.abs(o.m.position.y - P.y) < 3.5) return hurt();
+      if (o.z - C.cz > 20) { S.root.remove(o.m); S.props.splice(i, 1); }
+    }
+  }
+  function clearHazards() {
+    [...S.rocks.map((o) => o.m), ...S.geysers.map((o) => o.g), ...S.clones.map((o) => o.m), ...S.props.map((o) => o.m), ...S.outs.map((o) => o.g), ...S.ins.map((o) => o.g), ...S.shots.map((o) => o.g)].forEach((m) => S.root.remove(m));
+    S.rocks.forEach((o) => dropWarn(o.w)); S.geysers.forEach((o) => dropWarn(o.w)); S.warns.forEach((o) => dropWarn(o.el));
+    S.rocks = []; S.geysers = []; S.clones = []; S.props = []; S.outs = []; S.ins = []; S.warns = []; S.shots = []; S.salvo = null;
+    const L = S.leo, Z = S.liz;
+    if (L.mode === 'clone') L.mode = 'idle';
+    if (Z.mode === 'crouch' || Z.mode === 'leap') { Z.mode = 'wall'; if (Z.side === 0) Z.side = -1; }
+    if (Z.warn) { dropWarn(Z.warn); Z.warn = null; }
+  }
+
+  /* ================= agenda dos ataques e lagartixa dourada ================= */
+  function updSchedule(dt) {
+    if (S.grace > 0) { S.grace -= dt; return; }
+    const al = alive(), mult = al.length === 2 ? 1 : 0.75, tight = 1 - 0.06 * S.round;
+    S.lock -= dt;
+    Object.keys(S.cd).forEach((k) => { S.cd[k] -= dt; });
+    if (!S.dead.leo && S.cd.msl <= 0 && S.leo.mode === 'idle') { S.salvo = { n: 1 + (S.round >= 1 ? 1 : 0) + (S.round >= 3 ? 1 : 0), t: 0 }; S.cd.msl = rnd(3.2, 5.2) * mult * tight; }
+    if (!S.dead.hen && S.liz.mode === 'wall') {
+      S.liz.next -= dt;
+      if (S.liz.next <= 0 && S.lock <= 0) {
+        if (Math.random() < 0.45) { S.liz.mode = 'ceil'; S.liz.t = 0; S.liz.slam = 1.2; S.lock = 1.5; } else { startLeap(); S.lock = 3.2; }
+        S.liz.next = rnd(6.5, 9.5) * mult * tight;
+      }
+    }
+    if (S.cd.gey <= 0 && S.lock <= 0) {
+      if (S.round >= 2 && Math.random() < 0.5) { spawnGeyser(1); spawnGeyser(7); } else spawnGeyser(Math.floor(rnd(1, 8)));
+      S.lock = 3.2; S.cd.gey = rnd(13, 19) * mult * tight;
+    }
+    if (!S.dead.leo && S.cd.clone <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { startClone(); S.lock = 4; S.cd.clone = rnd(18, 26) * mult * tight; }
+    if (S.cd.prop <= 0) { spawnProps(); S.cd.prop = rnd(5, 8); }
+    // lagartixa dourada: aparece quando acaba o tempo da rodada e você não tem míssil guardado
+    if (S.phase === 'fight' && S.stock === 0 && !S.gold && !S.wrecks.length && alive().length && (S.roundT -= dt) <= 0 && S.lock <= 0) {
+      const g = new THREE.Group(), m = tint(C.templates.lizard.clone(true), 0xffc928, 0x6a4a00), sp = glowSprite(0xffd040, 14);
+      m.scale.setScalar(2.2); sp.position.y = 1; g.add(m, sp);
+      const lane = Math.floor(rnd(1, 8)), z = C.cz - 175;
+      g.position.set(LANE[lane], CY - 1, z); S.root.add(g);
+      S.gold = { g, x: LANE[lane], z, y: CY - 1 };
+      C.say('LAGARTIXA DOURADA! Pegue para virar a lagartixa!', 3500);
+    }
+  }
+  function updGold(dt) {
+    const k = S.gold, P = C.carObj.position;
+    if (!k) return;
+    k.g.rotation.y += 2.5 * dt; k.g.position.y = k.y + Math.sin(S.time * 3) * 0.5;
+    const rel = k.z - C.cz;
+    if (Math.abs(rel) < 3.4 && Math.abs(k.x - P.x) < 3.4 && Math.abs(k.y - P.y) < 5) startParkour();
+    else if (rel > 14) { S.root.remove(k.g); S.gold = null; S.roundT = 5; }
+  }
+
+  /* ================= desabamento e final ================= */
+  function startCollapse() {
+    clearHazards();
+    S.phase = 'collapse'; S.t = 0; S.deb = 1.5; S.gey = 3; S.alarm = 0; S.sput = false;
+    C.say('COMBUSTÍVEL ACABANDO!', 3500);
+  }
+  function updCollapse(dt) {
+    C.shake(0.8);
+    S.alarm -= dt;
+    if (S.alarm <= 0) { C.tone(880, 0.2, 'square', 0.12); S.alarm = 0.5; }
+    if (S.t > 2.4 && !S.sput) { S.sput = true; C.engine(false); C.say('Sem combustível... plane e desvie das pedras!', 4000); }
+    if (S.t > 1.2) {
+      S.deb -= dt; S.gey -= dt;
+      if (S.deb <= 0) { spawnRock(Math.floor(rnd(0, 9)), Math.random() < 0.35 ? 'spike' : 'rock', C.cz - Math.max(110, C.speed * 1.5)); S.deb = rnd(0.35, 0.6); }
+      if (S.gey <= 0) { spawnGeyser(Math.floor(rnd(1, 8))); S.gey = rnd(2.2, 3.2); }
+    }
+    updRocks(dt); updGeysers(dt);
+  }
+  function blast() {                                   // morrer aqui não muda nada: cai na lava e explode de qualquer jeito
+    if (S.phase === 'final') return;
+    S.phase = 'final'; S.t = 0;
+    const P = C.carObj.position;
+    C.carObj.visible = false; C.engine(false);
+    C.sfx.boom();
+    C.burst(P.x, P.y, C.cz, [0xff3300, 0xff9900, 0xffdd33, 0x444444], 90, 14);
+    C.burst(P.x, P.y, C.cz, [0xff5a14, 0xffe080], 50, 6);
+    C.shake(2); C.setFade('#fff', 1, 900);
+  }
+
+  /* ================= loop principal do chefão ================= */
+  function update(dt) {
+    if (!S || S.over) return;
+    S.t += dt; S.time += dt; S.pcz = C.cz;
+    C.updateParticles(dt);
+    if (S.phase === 'crack') { updCrack(dt); return; }
+    updCave(dt);
+    if (S.form === 'jet') updJet(dt); else updLizard(dt);
+    if (S.over) return;
+    if (S.phase === 'final') { if (S.t >= 1.6) { S.over = true; C.win(END_TEXT); } return; }
+    updCourse();
+    updWrecks(dt);
+    if (S.phase === 'collapse') updCollapse(dt);
+    else {
+      updLeo(dt); updLiz(dt);
+      if (S.over) return;
+      updShots(dt);
+      if (S.form === 'jet') {
+        updSchedule(dt);
+        updMissiles(dt); updRocks(dt); updGeysers(dt); updClones(dt); updProps(dt);
+        updGold(dt);
+      }
+    }
+    if (S.over || S.phase === 'final') return;
+    C.hud.speed.textContent = Math.round(C.speed * 3.6 * 1.5) + ' km/h';
+    C.hud.bar.style.width = (hits() / (HITS_TO_KILL * 2)) * 100 + '%'; C.hud.bar.style.background = '#ff5a4d';
+    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.stock > 0 && S.form === 'jet' ? ' · ESPAÇO: míssil' : '');
+  }
+
+  addEventListener('keydown', (e) => {
+    if (!S || S.over || e.key !== ' ' || e.repeat) return;
+    if (S.form === 'lz' && S.lz) S.lz.want = 0.12;     // pulo (com um pequeno buffer)
+    else fireMissile();
+  });
+
+  const D = { on: false, begin, update, clear, get active() { return D.on; } };
+  return D;
+}
