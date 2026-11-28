@@ -104,6 +104,7 @@ function goAgain() {
 }
 
 Game.onEnd = (result, lv, canRevive) => {
+  if (current !== 'playing') return;      // ignora fim de fase atrasado (ex.: depois do Ctrl+E)
   level = lv;
   $('hud').classList.add('hidden');
   $('warn').classList.add('hidden');
@@ -269,3 +270,22 @@ Game.onWorldMenu = (world, cb) => {
   wmEl.classList.remove('hidden');
 };
 window.addEventListener('keydown', (e) => { if (wmCb && e.key === 'Escape') wmClose(null); });
+
+/* Ctrl+E: volta para o menu principal (de qualquer tela, menos as de carregamento) */
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'e')) return;
+  e.preventDefault();
+  if (current === 's-click' || current === 's-press' || current === 's-menu') return;
+  Game.stop();
+  clearInterval(typer); typing = false; clearTimeout(victoryTimer);
+  kpEl.classList.add('hidden'); kpCb = null;
+  wmEl.classList.add('hidden'); wmCb = null;
+  $('ad').classList.add('hidden'); $('ad-msg').className = 'hidden';
+  ['hud', 'ammo', 'warn', 'hint', 'aim'].forEach((id) => $(id).classList.add('hidden'));
+  $('redtint').classList.remove('on');
+  $('fade').style.opacity = 0;
+  document.querySelectorAll('.bwarn').forEach((n) => n.remove());
+  document.body.classList.remove('playing');
+  show('s-menu');
+  video.play().catch(() => {});
+});
