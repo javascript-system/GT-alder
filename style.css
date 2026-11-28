@@ -102,3 +102,6 @@ button.small { font-size: clamp(16px, 2vw, 22px); padding: 8px 24px; box-shadow:
 .kp-grid button:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #e4342c; }
 .kp-grid .kp-exit { font-size: clamp(16px, 2vw, 22px); background: #c9c9c9; }
 @media (max-width: 700px) { #keypad { justify-content: center; } }
+
+/* ===== menu de fases do mundo secreto (senha 0397 na catraca) ===== */
+#worldmenu { z-index: 16; background: rgba(0, 0, 0, .78); }
