@@ -815,11 +815,12 @@ const riftAt = (z, m = 0.8) => rifts.some((r) => z < r.zA - m && z > r.zB + m); 
 function patchRift(sh, isRoad) {                    // chão e pista: fragmentos dentro de uma fenda são descartados (borda irregular). Também: buracos das miragens (uPits) e corte da pista nas bifurcações (uCut)
   sh.uniforms.uRifts = riftU;
   sh.uniforms.uPits = pitU;
+  sh.uniforms.uPA = pitA;
   sh.uniforms.uCut = cutU;
   sh.uniforms.uIsRoad = { value: isRoad ? 1 : 0 };
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWp;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWp = (modelMatrix * vec4(position, 1.0)).xz;');
-  sh.fragmentShader = 'uniform vec2 uRifts[6];\nuniform vec4 uPits[64];\nuniform vec2 uCut[2];\nuniform float uIsRoad;\nvarying vec2 vWp;\n' + sh.fragmentShader.replace('void main() {',
+  sh.fragmentShader = 'uniform vec2 uRifts[6];\nuniform vec4 uPits[64];\nuniform float uPA[64];\nuniform vec2 uCut[2];\nuniform float uIsRoad;\nvarying vec2 vWp;\n' + sh.fragmentShader.replace('void main() {',
     'float pjt(float z, float x) { return sin(x * 0.37 + z * 0.71) * 0.45 + sin(x * 1.13 + z) * 0.2; }\n' +
     'void main() {\n  for (int i = 0; i < 6; i++) {\n' +
     '    float ja = sin(vWp.x * 0.37 + uRifts[i].x * 0.71) * 0.45 + sin(vWp.x * 1.13 + uRifts[i].x) * 0.2;\n' +
@@ -828,7 +829,9 @@ function patchRift(sh, isRoad) {                    // chão e pista: fragmentos
     '  for (int j = 0; j < 64; j++) {\n' +
     '    vec4 p = uPits[j];\n' +
     '    if (vWp.x > p.x && vWp.x < p.y && vWp.y < p.z + 1.0 && vWp.y > p.w - 1.0) {\n' +
-    '      if (vWp.y < p.z + pjt(p.z, vWp.x) && vWp.y > p.w + pjt(p.w, vWp.x)) discard;\n    }\n  }\n' +
+    '      if (vWp.y < p.z + pjt(p.z, vWp.x) && vWp.y > p.w + pjt(p.w, vWp.x)) {\n' +
+    '        float hh = fract(sin(dot(floor(vWp * 2.2), vec2(12.9898, 78.233))) * 43758.5453);\n' +
+    '        if (uPA[j] >= 0.995 || hh < uPA[j]) discard;\n      }\n    }\n  }\n' +
     '  if (uIsRoad > 0.5) {\n    for (int q = 0; q < 2; q++) { if (vWp.y < uCut[q].x && vWp.y > uCut[q].y) discard; }\n  }');
 }
 
@@ -892,18 +895,19 @@ function dropRift(r) {
   r.mesh.traverse((m) => { if (m.geometry && m.geometry !== riftKit.chunk) m.geometry.dispose(); });
 }
 
-/* ---- miragens (deserto fase 3, LV.mirage) ----
+/* ---- miragens (deserto fase 3, LV.mirage): o carro não pode frear ----
    Bifurcação de 130 m: a pista vira 2 ou 3 CURVAS (esquerda, meio, direita). Cada via começa com 1 faixa, logo depois alarga para 3 faixas, e no fim volta a 1 faixa e se junta à estrada.
    Em cada via alargada há um buraco igual ao da fase 2. Só UMA via é real (sem buraco de verdade); as outras são buracos.
    Cada via pode ter MIRAGEM: aparece o contrário da verdade (buraco desenhado no chão real, ou chão desenhado sobre buraco).
    - via sem miragem: mostra a verdade.
    - miragem em buraco (mostra chão): pedaços do chão vão sumindo e mostrando o buraco, um aparece, outro some, aleatório.
    - miragem em via real (mostra buraco): pode ficar levemente vermelha, e/ou pedaços do buraco somem mostrando o chão.
-   - galinha ou capivara voando por cima de uma via = essa via é REAL, certeza. ---- */
+   - a via REAL sempre tem inimigos (galinha, capivara, cacto) no chão; as vias falsas nunca. Na estrada normal há poucos inimigos, para você ter que olhar. ---- */
 const FKP = { LEN: 130, a: 22, b: 32, c: 98, d: 108 };   // metros desde o começo: curva de entrada (1 faixa) | alarga p/ 3 faixas | via de 3 faixas | volta p/ 1 faixa | curva de saída
 const FK_VX = [-16, 0, 16];                              // centro de cada via (esquerda, meio, direita)
 const FK_W = 5.1;                                        // meia largura da via alargada (3 faixas)
 const pitU = { value: Array.from({ length: 64 }, () => new THREE.Vector4(1, -1, 0, 0)) };   // [xMin, xMax, zPerto, zLonge] dos buracos que APARECEM agora (xMin > xMax = vazio)
+const pitA = { value: new Array(64).fill(0) };                  // quanto cada buraco aparece (0 a 1): o dissolve é gradual
 const cutU = { value: Array.from({ length: 2 }, () => new THREE.Vector2(-1e9, 1e9)) };      // [zPerto, zLonge] onde a pista principal some (as vias a substituem)
 const sm01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const forkS = (u) => (u <= FKP.a ? sm01(u / FKP.a) : u <= FKP.d ? 1 : sm01((FKP.LEN - u) / (FKP.LEN - FKP.d)));                       // 0 = na estrada, 1 = no centro da via
@@ -968,10 +972,9 @@ function makeFork(zS) {
   const ks = nb === 3 ? [0, 1, 2] : [0, 2];
   const real = pick(ks);
   const hl = rnd(...M.len), h0 = zS - rnd(42, 56), h1 = h0 - hl;     // o buraco (igual ao da fase 2) fica no mesmo trecho em todas as vias
-  const hasFlyer = Math.random() < 0.55;
   const f = { zS, zE, nb, k: -1, real, h0, h1, hl, vias: [null, null, null], grp, disp, t: 0, dead: false, flyer: null };
   ks.forEach((k) => {
-    f.vias[k] = { k, xc: FK_VX[k], hole: k !== real, mirage: Math.random() < 0.5, tint: false, cellsOn: false, ph: rnd(0, 6.28), cells: Array.from({ length: 9 }, () => ({ on: false, t: rnd(0.2, 1.6) })) };
+    f.vias[k] = { k, xc: FK_VX[k], hole: k !== real, mirage: Math.random() < 0.5, tint: false, cellsOn: false, ph: rnd(0, 6.28), cells: Array.from({ length: 9 }, () => ({ on: false, a: 0, t: rnd(0.2, 1.6) })) };
   });
   if (!ks.some((k) => f.vias[k].mirage)) f.vias[pick(ks)].mirage = true;   // sempre existe pelo menos uma miragem
   ks.forEach((k) => {
@@ -979,7 +982,6 @@ function makeFork(zS) {
     if (V.mirage && V.hole) V.cellsOn = true;                         // buraco com miragem: pedaços do chão piscam
     if (V.mirage && !V.hole) {                                        // via real com miragem: fica levemente vermelha e/ou os pedaços do buraco somem
       V.tint = Math.random() < 0.7; V.cellsOn = Math.random() < 0.4;
-      if (!V.tint && !V.cellsOn && !hasFlyer) V.tint = true;
     }
     V.wallMat = new THREE.MeshLambertMaterial({ map: kit.pit, vertexColors: true, side: THREE.DoubleSide });
     V.floorMat = new THREE.MeshBasicMaterial({ color: 0x020101 });
@@ -1002,13 +1004,16 @@ function makeFork(zS) {
       disp.push(bx.geometry); grp.add(bx);
     });
   }
-  if (hasFlyer) {                                                     // galinha ou capivara voando: SÓ sobrevoa a via real
-    const m = templates[Math.random() < 0.5 ? 'chicken' : 'capybara'].clone(true);
-    m.scale.multiplyScalar(2.4);
-    const h = new THREE.Group();
-    h.add(m); h.position.set(FK_VX[real], 10, zS - 65);
-    grp.add(h);
-    f.flyer = { h, ph: rnd(0, 6.28) };
+  {                                                                   // a via REAL sempre tem inimigos no chão (as falsas nunca); só no trecho de 3 faixas, longe do buraco
+    const arr = [FK_VX[real] - 3.4, FK_VX[real], FK_VX[real] + 3.4];
+    const ua = zS - h0, ub = zS - h1, spots = [];
+    if (ua - 6 - 36 >= 4) spots.push(rnd(36, ua - 6));
+    const lo = ub + 6, len = 96 - lo, n = len >= 24 ? 2 : 1;
+    for (let i = 0; i < n; i++) spots.push(lo + ((i + 0.5) * len) / n + rnd(-2, 2));
+    spots.forEach((u) => {
+      const kind = weighted(curWorld.obstacles), l = Math.floor(Math.random() * 3);
+      addObstacle(kind, l, zS - u, arr, false, Math.random() < 0.3 && !curWorld.staticObstacles.includes(kind) ? 'switch' : 'still', 0);
+    });
   }
   scene.add(grp);
   forks.push(f);
@@ -1022,26 +1027,27 @@ function dropFork(f) {
   scene.remove(f.grp);
   f.disp.forEach((o) => o.dispose && o.dispose());
 }
-function cellHole(f, V, i) {                             // o que a célula i da via MOSTRA agora: true = buraco
-  if (f.dead || !V.mirage) return V.hole;                // morreu ou sem miragem: a verdade
-  return V.cells[i].on ? V.hole : !V.hole;               // miragem: mostra o contrário, menos nas células que estão "falhando"
+function cellA(f, V, i) {                                // quanto a célula i da via MOSTRA de buraco agora (0 = chão, 1 = buraco)
+  const truth = V.hole ? 1 : 0;
+  if (f.dead || !V.mirage) return truth;                 // morreu ou sem miragem: a verdade
+  return 1 - truth + (2 * truth - 1) * V.cells[i].a;     // miragem: mostra o contrário e vai trocando para a verdade aos poucos (c.a: 0 a 1)
 }
 function syncPits() {                                    // manda para o shader os buracos que aparecem e o corte da pista; liga/desliga os paredões
   let n = 0, nc = 0;
-  const put = (x0, x1, za, zb) => { if (n < 64) pitU.value[n++].set(x0, x1, za, zb); };
+  const put = (x0, x1, za, zb, a) => { if (n < 64) { pitA.value[n] = a; pitU.value[n++].set(x0, x1, za, zb); } };
   forks.forEach((f) => {
     if (nc < 2) cutU.value[nc++].set(f.zS, f.zE);
     const zs = [0, 1, 2, 3].map((j) => f.h0 - (j * f.hl) / 3);
     f.vias.forEach((V) => {
       if (!V) return;
-      const show = V.cells.map((_, i) => cellHole(f, V, i));
-      const any = show.some(Boolean), all = show.every(Boolean);
+      const show = V.cells.map((_, i) => cellA(f, V, i));
+      const any = show.some((a) => a > 0.001), all = show.every((a) => a > 0.999);
       V.chasm.visible = any;
-      if (all) put(V.xc - FK_W, V.xc + FK_W, zs[0], zs[3]);
-      else if (any) show.forEach((h, i) => { if (!h) return; const c = i % 3, r = Math.floor(i / 3), x0 = V.xc - FK_W + c * 3.4; put(x0, x0 + 3.4, zs[r], zs[r + 1]); });
+      if (all) put(V.xc - FK_W, V.xc + FK_W, zs[0], zs[3], 1);
+      else if (any) show.forEach((a, i) => { if (a <= 0.001) return; const c = i % 3, r = Math.floor(i / 3), x0 = V.xc - FK_W + c * 3.4; put(x0, x0 + 3.4, zs[r], zs[r + 1], a); });
     });
   });
-  for (; n < 64; n++) pitU.value[n].set(1, -1, 0, 0);
+  for (; n < 64; n++) { pitU.value[n].set(1, -1, 0, 0); pitA.value[n] = 0; }
   for (; nc < 2; nc++) cutU.value[nc].set(-1e9, 1e9);
 }
 function updateForks(dt) {
@@ -1053,10 +1059,14 @@ function updateForks(dt) {
         let on = V.cells.filter((c) => c.on).length;
         for (const c of V.cells) {
           if ((c.t -= dt) > 0) continue;
-          if (c.on) { c.on = false; c.t = rnd(0.5, 1.8); on--; }
-          else if (on < 3) { c.on = true; c.t = rnd(0.5, 1.3); on++; }
+          if (c.on) { c.on = false; c.t = rnd(0.5, 1.6); on--; }
+          else if (on < 3) { c.on = true; c.t = rnd(1.0, 2.0); on++; }
           else c.t = 0.3;
         }
+      }
+      for (const c of V.cells) {                                      // vai sumindo / voltando aos poucos (nunca de uma vez)
+        const d = (c.on ? 1 : 0) - c.a;
+        c.a += Math.sign(d) * Math.min(Math.abs(d), 1.1 * dt);
       }
       if (V.tint) {                                                   // levemente vermelho (pulsando)
         const k = 0.5 + 0.5 * Math.sin(f.t * 2.4 + V.ph);
@@ -1064,11 +1074,6 @@ function updateForks(dt) {
         V.wallMat.emissive.setRGB(0.3 * k, 0.02 * k, 0.02 * k);
         V.floorMat.color.setRGB(0.01 + 0.25 * k, 0.004, 0.004);
       }
-    }
-    if (f.flyer) {                                                    // vai e volta por cima da via real
-      const fl = f.flyer, ph = f.t * 0.7 + fl.ph;
-      fl.h.position.set(FK_VX[f.real] + Math.sin(f.t * 1.7) * 1.8, 10 + Math.sin(f.t * 2.3) * 0.6, f.zS - 65 + Math.sin(ph) * 24);
-      fl.h.rotation.y = Math.cos(ph) > 0 ? Math.PI : 0;
     }
   }
   syncPits();
@@ -1674,9 +1679,9 @@ function update(dt) {
     speed += (tgt - speed) * Math.min(1, 2 * dt);
   } else if (!finishing) {
     if (accel) speed += 14 * dt;
-    else if (brake) speed -= 24 * dt;
+    else if (brake && !LV.mirage) speed -= 24 * dt;                  // fase 3 do deserto: não dá para frear
     else speed += Math.sign(CRUISE - speed) * Math.min(Math.abs(CRUISE - speed), 6 * dt);
-    speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+    speed = Math.max(LV.mirage ? CRUISE : MIN_SPEED, Math.min(MAX_SPEED, speed));
     if (rem < LAND) {
       finishing = true;
       enemies.forEach((e) => { burst(e.mesh.position.x, e.mesh.position.y, e.mesh.position.z, [e.color], 10); scene.remove(e.mesh); });
