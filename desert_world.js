@@ -35,17 +35,17 @@ export const DesertWorld = {
       sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
       intro: 'DESERTO FASE 2: você é uma lagartixa! ESPAÇO pula (segure para pular mais alto). Cuidado com as fendas!',
     },
-    // Fase 3: MIRAGENS. Você é o carro (com o power-up da lagartixa verde, como na fase 1; ESPAÇO pula). De tempos em tempos a pista vira uma bifurcação com 2 ou 3 CURVAS
+    // Fase 3: MIRAGENS (não dá para frear; poucos inimigos na estrada normal). Você é o carro (com o power-up da lagartixa verde, como na fase 1; ESPAÇO pula). De tempos em tempos a pista vira uma bifurcação com 2 ou 3 CURVAS
     // (esquerda, meio, direita). Cada via começa com 1 faixa, alarga para 3 e tem um buraco igual ao da fase 2; só UMA via é real, nas outras você cai no limbo.
     // Cada via pode ter MIRAGEM (mostra o contrário da verdade): em buraco com miragem, pedaços do chão somem e mostram o buraco (um some, outro aparece, aleatório);
-    // em via real com miragem, ela pode ficar levemente vermelha e/ou pedaços do buraco somem mostrando o chão. Galinha ou capivara voando por cima de uma via = via real, certeza.
+    // em via real com miragem, ela pode ficar levemente vermelha e/ou pedaços do buraco somem mostrando o chão. A via real sempre tem inimigos no chão (as falsas nunca).
     // mirage.gap = distância (m) entre o fim de uma bifurcação e o começo da próxima; len = comprimento do buraco (12-19 m, a lagartixa verde consegue pular); three = chance (0 a 1) de 3 curvas (senão 2).
     3: {
-      finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [30, 55], missile: [14, 26], enemy: null,
+      finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [60, 110], missile: [14, 26], enemy: null,   // obsGap grande: poucos inimigos na estrada normal
       mirage: { gap: [110, 200], len: [12, 19], three: 0.5 },
       sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
       final: true,             // ao chegar: tela de vitória. Para criar a fase 4, tire isto daqui e adicione 4: { ... }
-      intro: 'DESERTO FASE 3: miragens! Em cada bifurcação só uma via é real. Galinha ou capivara voando por cima = via real. Miragem fica falhando em pedaços.',
+      intro: 'DESERTO FASE 3: miragens! Em cada bifurcação só uma via é real: é a que tem inimigos no chão. Você não pode frear. Miragem vai falhando em pedaços.',
       introMs: 7500,
     },
   },
