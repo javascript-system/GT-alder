@@ -103,7 +103,7 @@ function goAgain() {
   if (current === 's-victory') show('s-again');
 }
 
-Game.onEnd = (result, lv, canRevive) => {
+Game.onEnd = (result, lv, canRevive, info) => {
   level = lv;
   $('hud').classList.add('hidden');
   $('warn').classList.add('hidden');
@@ -114,12 +114,12 @@ Game.onEnd = (result, lv, canRevive) => {
     show('s-victory');
     victoryTimer = setTimeout(goAgain, 8000);
   } else if (result === 'win') {
-    $('win-sub').textContent = {
+    $('win-sub').textContent = (info && info.text) || {
       1: 'Mas eles ainda estão na sua cola... e agora os alunos vêm atrás de você.',
       2: 'A estrada acabou no rio. Hora de pegar o barco... mas tem algo nadando atrás de você.',
       3: 'Você despistou o jacaré, mas a noite caiu e o mar acabou. Hora de decolar.',
     }[lv];
-    $('btn-next').textContent = `Fase ${lv + 1}`;
+    $('btn-next').textContent = (info && info.label) || `Fase ${lv + 1}`;
     show('s-win');
   } else if (lv >= 5) {
     show('s-bossdead');                 // chefão: tudo preto + mensagem
@@ -134,7 +134,7 @@ $('s-victory').addEventListener('click', goAgain);
 window.addEventListener('keydown', (e) => { if (e.key === 'Enter') goAgain(); });
 $('btn-again').addEventListener('click', () => { level = 1; startGame(); });
 
-$('btn-next').addEventListener('click', () => { level = Math.min(5, level + 1); startGame(); });
+$('btn-next').addEventListener('click', () => { level = Math.min(5, level + 1); startGame(Game.inSecret() ? { keepWorld: true } : {}); });
 
 /* Anúncios: 5s até poder pular */
 const AD_COUNT = 7; // ads/1.webp ... ads/7.webp
