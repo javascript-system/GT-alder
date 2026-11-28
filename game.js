@@ -140,7 +140,7 @@ function loadModel(key) {
       outer.rotation.y = cfg.rot;
       templates[key] = outer;
       const sz = new THREE.Box3().setFromObject(outer).getSize(new THREE.Vector3());
-      HIT[key] = { hw: Math.max(0.4, Math.min(1.4, sz.x / 2)), hd: Math.max(0.4, Math.min(1.2, sz.z / 2)) };
+      HIT[key] = { hw: Math.max(0.4, Math.min(1.4, sz.x / 2)), hd: Math.max(0.4, Math.min(1.2, sz.z / 2)), hh: sz.y };
       console.log(`[GTAlder] ${key}: ${sz.x.toFixed(2)} x ${sz.y.toFixed(2)} x ${sz.z.toFixed(2)} (largura x altura x comprimento)`);
       resolve();
     };
@@ -195,7 +195,8 @@ function loadAssets(onProgress = () => {}) {
     boatModel.visible = false;
     headlight = new THREE.PointLight(0xbfd4ff, 300, 70);
     headlight.position.set(0, 3, -8);
-    carObj.add(carModel, planeModel, boatModel, gun = buildGun(), headlight);
+    geckoModel = buildGecko(); geckoModel.visible = false;
+    carObj.add(carModel, planeModel, boatModel, geckoModel, gun = buildGun(), headlight);
     scene.add(carObj);
 
     crocL = Math.max(1, new THREE.Box3().setFromObject(templates.crocodile).getSize(new THREE.Vector3()).z);
@@ -243,6 +244,7 @@ function buildWorld(gt) {
   ground = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshLambertMaterial(gt ? { map: gt } : { color: 0x3f8f3a }));
   ground.rotation.x = -Math.PI / 2;
   ground.material.onBeforeCompile = (sh) => {
+    patchRift(sh);
     sh.uniforms.uSand = sandU.uSand; sh.uniforms.uAmt = sandU.uAmt;
     sh.fragmentShader = 'uniform vec3 uSand;\nuniform float uAmt;\n' + sh.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\n  float lm = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));\n  diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (0.55 + lm * 1.0), uAmt);');
@@ -262,6 +264,7 @@ function buildWorld(gt) {
   rt.repeat.set(1, SIZE / T);
   rt.anisotropy = 8;
   road = new THREE.Mesh(new THREE.PlaneGeometry(LANES[2] * 2 + 3.4, SIZE), new THREE.MeshLambertMaterial({ map: rt }));
+  road.material.onBeforeCompile = patchRift;
   road.rotation.x = -Math.PI / 2;
   road.position.y = 0.02;
   scene.add(road);
@@ -428,9 +431,6 @@ function setTerrain() {
   waveBase = LV.plane ? 0.4 : 1;
   water.material.uniforms.uNight.value = LV.night ? 1 : 0;
   sandU.uAmt.value = curWorld && LV.sand ? 1 : 0;
-  const hm = !!(curWorld && LV.craters);            // fase com buracos: chão e pista são desenhados primeiro e sem profundidade,
-  ground.material.depthWrite = !hm; ground.renderOrder = hm ? -2 : 0;   // assim o fundo do buraco (abaixo de y=0) aparece por cima
-  road.material.depthWrite = !hm; road.renderOrder = hm ? -1 : 0;
   water.material.uniforms.uSun.value.copy(sun.position).normalize();
 }
 function setUnderwater(on) {
@@ -586,7 +586,7 @@ function stopEngine() {
   eng.nodes.forEach((n) => { try { n.stop && n.stop(); } catch (e) {} try { n.disconnect(); } catch (e) {} });
   eng = null;
 }
-const engineForMode = () => setEngine(mode === 'plane' ? 'turbine' : 'car');
+const engineForMode = () => setEngine(mode === 'plane' ? 'turbine' : LV.gecko ? null : 'car');   // lagartixa não tem motor
 
 /* ================= OBJETOS AUXILIARES ================= */
 function buildGun() {
@@ -643,7 +643,9 @@ const MAG = 5, SHOT_CD = 2, RELOAD_T = 5;
 let ammo = MAG, reloading = false;
 let gunCd = 0, gunFlash = 0, adT = 30, nextEnemy = 3, hintTimer;
 let nextObs, nextScene, nextMissile, warn, missile, houseObj, beepT, flash;
-let holes = [], nextHole = -140;                   // buracos reais do deserto (LV.craters)
+// deserto fase 2: lagartixa que pula + fendas que rasgam a pista e o chão inteiros (LV.gecko / LV.rifts em desert_world.js)
+const GK_G = 38, GK_V0 = 9.5, GK_HOLD = 0.32;          // gravidade, impulso do pulo baixo, tempo máximo que segurar ESPAÇO ainda "estica" o pulo
+let rifts = [], nextRift = -170, gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }, geckoModel, fallAnim = null;
 let revived = false, invuln = 0, pu = null, puItem = null, nextPU = 30, coins = 0, coinT = 0, safe9 = 4, camSnap = true, camOff = 9.5;
 const keys = {};
 let intro = null, outro = null, parkedUno = null;   // fase 3: decolagem inicial / cena final (pouso -> Fiat Uno -> casa)
@@ -658,8 +660,8 @@ function say(t, ms = 4000) {
 }
 
 function clearWorld() {
-  [...obstacles, ...scenery, ...enemies, ...bullets, ...coinsArr, ...particles, ...holes].forEach((o) => scene.remove(o.mesh));
-  holes = [];
+  [...obstacles, ...scenery, ...enemies, ...bullets, ...coinsArr, ...particles].forEach((o) => scene.remove(o.mesh));
+  rifts.forEach(dropRift); rifts = []; syncRifts(); fallAnim = null;
   [...deadSprites].forEach((m) => scene.remove(m));
   deadFires.forEach((f) => scene.remove(f));
   if (missile) scene.remove(missile.mesh);
@@ -674,7 +676,8 @@ function clearWorld() {
 }
 
 function setModel() {
-  carModel.visible = mode === 'car';
+  carModel.visible = mode === 'car' && !LV.gecko;
+  if (geckoModel) geckoModel.visible = mode === 'car' && !!LV.gecko;
   planeModel.visible = mode === 'plane';
   boatModel.visible = mode === 'boat';
 }
@@ -691,7 +694,7 @@ function start(lv = 1, opts = {}) {
   state = 'playing'; pu = null; coins = 0; invuln = 0; revived = false;
   speed = CRUISE; cz = 0; finishing = false; endTimer = 0; beepT = 0; deadT = 0;
   if (LV.bossIntro) cz = STOP_Z + LAND + 25;       // fase 5: já começa chegando para o pouso
-  nextObs = -120; nextHole = -150; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
+  nextObs = -120; nextRift = -170; gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
   adT = rnd(12, 25); nextEnemy = 3; gunCd = 0; gunFlash = 0; ammo = MAG; reloading = false; nextPU = rnd(18, 35); safe9 = 4; coinT = 0;
   mode = LV.plane ? 'plane' : LV.boat ? 'boat' : 'car';
   lane = LV.plane ? 4 : 1;
@@ -744,6 +747,7 @@ function spawnScenery() {
     const x = side * (7.5 + Math.pow(Math.random(), 1.6) * 55);
     const z = nextScene - rnd(0, 3);
     if (Math.abs(z + FINISH + 36) < 25 && Math.abs(x) < 20) continue;
+    if (riftNear(z, 5)) continue;                       // nada flutuando sobre a fenda
     if (secret && x < 0 && z < secret.zS + 30 && z > secret.zE - PT.R - 30) continue;   // deixa a esquerda livre para a saída secreta
     const kind = curWorld ? weighted(curWorld.scenery) : (Math.random() < 0.7 ? 'tree' : 'rock');
     const m = templates[kind].clone(true);
@@ -772,82 +776,161 @@ function addObstacle(kind, l, z, arr, fire, behavior = 'still', vz = 0) {
 function spawnObstacle() {                         // estrada (fases 1 e 2)
   const r = Math.random();
   const kind = curWorld ? weighted(curWorld.obstacles) : (r < 0.38 ? 'chicken' : r < 0.76 ? 'capybara' : 'tree');
-  const z = cz - 175, hl = holeLanes(z), l0 = Math.floor(Math.random() * 3);
-  const l = hl.has(l0) ? [0, 1, 2].find((x) => !hl.has(x)) : l0;
+  const l = Math.floor(Math.random() * 3), z = cz - 175;
+  if (riftNear(z, 14)) return;
   let behavior = 'still', vz = 0;
   if (kind !== 'tree' && !(curWorld && curWorld.staticObstacles.includes(kind))) {
     const b = Math.random();
     if (b < 0.35) { behavior = 'run'; vz = -rnd(6, 14); } else if (b < 0.65) behavior = 'switch';
   }
+  if (riftNear(z - 55, 70)) { behavior = behavior === 'switch' ? 'switch' : 'still'; vz = 0; }   // não corre para dentro da fenda
   addObstacle(kind, l, z, LANES, false, behavior, vz);
-  if (Math.random() < 0.2 && hl.size === 0) {      // par (sempre sobra uma faixa livre)
+  if (Math.random() < 0.2) {                       // par (sempre sobra uma faixa livre)
     const other = pick([0, 1, 2].filter((x) => x !== l));
     addObstacle('chicken', other, z - rnd(4, 10), LANES, false);
   }
 }
 
-/* ---- buracos reais (deserto fase 2): bojo abaixo do chão + borda de terra marrom ---- */
-let holeKit = null;
-function holeNoiseTex() {                          // textura de terra marrom (ruído)
+/* ---- fendas (deserto fase 2): o chão E a pista somem (descarte no shader) e embaixo há um abismo escuro ---- */
+const riftU = { value: Array.from({ length: 6 }, () => new THREE.Vector2(-1e9, 1e9)) };   // [zPerto, zLonge] de cada fenda (z maior = mais perto da câmera)
+function syncRifts() { riftU.value.forEach((v, i) => { const r = rifts[i]; if (r) v.set(r.zA, r.zB); else v.set(-1e9, 1e9); }); }
+const riftNear = (z, m) => rifts.some((r) => z < r.zA + m && z > r.zB - m);
+const riftAt = (z, m = 0.8) => rifts.some((r) => z < r.zA - m && z > r.zB + m);      // dentro do buraco (com folga nas bordas)
+function patchRift(sh) {                            // chão e pista: fragmentos dentro de uma fenda são descartados (borda irregular)
+  sh.uniforms.uRifts = riftU;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWp;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWp = (modelMatrix * vec4(position, 1.0)).xz;');
+  sh.fragmentShader = 'uniform vec2 uRifts[6];\nvarying vec2 vWp;\n' + sh.fragmentShader.replace('void main() {',
+    'void main() {\n  for (int i = 0; i < 6; i++) {\n' +
+    '    float ja = sin(vWp.x * 0.37 + uRifts[i].x * 0.71) * 0.45 + sin(vWp.x * 1.13 + uRifts[i].x) * 0.2;\n' +
+    '    float jb = sin(vWp.x * 0.29 + uRifts[i].y * 0.53 + 1.0) * 0.45 + sin(vWp.x * 0.97 + uRifts[i].y * 1.7) * 0.2;\n' +
+    '    if (vWp.y < uRifts[i].x + ja && vWp.y > uRifts[i].y + jb) discard;\n  }');
+}
+
+let riftKit = null;
+function getRiftKit() {
+  if (riftKit) return riftKit;
   const cv = document.createElement('canvas');
-  cv.width = cv.height = 128;
+  cv.width = cv.height = 256;
   const g = cv.getContext('2d');
-  g.fillStyle = '#8a5d33'; g.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 900; i++) {
-    const v = Math.floor(rnd(60, 150));
-    g.fillStyle = `rgb(${v + 40},${Math.floor(v * 0.66) + 20},${Math.floor(v * 0.36)})`;
-    g.fillRect(rnd(0, 128), rnd(0, 128), rnd(1, 5), rnd(1, 4));
+  g.fillStyle = '#7b5532'; g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += rnd(10, 22)) {      // camadas de terra/rocha
+    const v = Math.floor(rnd(70, 150));
+    g.fillStyle = `rgb(${v + 45},${Math.floor(v * 0.68) + 20},${Math.floor(v * 0.4)})`;
+    g.fillRect(0, y, 256, rnd(5, 14));
+  }
+  for (let i = 0; i < 1100; i++) {
+    const v = Math.floor(rnd(30, 120));
+    g.fillStyle = `rgb(${v + 30},${Math.floor(v * 0.6) + 15},${Math.floor(v * 0.35)})`;
+    g.fillRect(rnd(0, 256), rnd(0, 256), rnd(1, 6), rnd(1, 4));
   }
   const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2);
-  return t;
-}
-function getHoleKit() {
-  if (holeKit) return holeKit;
-  const tex = holeNoiseTex();
-  const bowl = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);   // metade de baixo: y de 0 a -1
-  const pos = bowl.attributes.position, col = [];
-  for (let i = 0; i < pos.count; i++) {              // escurece com a profundidade
-    const d = Math.min(1, -pos.getY(i)), sh = 1 - 0.8 * Math.pow(d, 0.7);
-    col.push(sh, sh * 0.92, sh * 0.85);
-  }
-  bowl.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  holeKit = {
-    bowl,
-    bowlMat: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide }),
-    rim: new THREE.TorusGeometry(1.02, 0.2, 8, 32).rotateX(Math.PI / 2),
-    rimMat: new THREE.MeshLambertMaterial({ map: tex, color: 0xb98a58 }),
-    chunk: new THREE.DodecahedronGeometry(0.16, 0),
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(80, 1);
+  riftKit = {
+    wallMat: new THREE.MeshLambertMaterial({ map: t, vertexColors: true, side: THREE.DoubleSide }),
+    floorMat: new THREE.MeshBasicMaterial({ color: 0x020101 }),
+    chunk: new THREE.DodecahedronGeometry(0.5, 0),
     chunkMats: [0x7a5230, 0x93663b, 0x5e3d22, 0xa87848].map((c) => new THREE.MeshLambertMaterial({ color: c })),
   };
-  return holeKit;
+  return riftKit;
 }
-function makeHole(x, z, r) {
-  const k = getHoleKit(), g = new THREE.Group();
-  const bowl = new THREE.Mesh(k.bowl, k.bowlMat); bowl.scale.y = 0.75; bowl.position.y = 0.02;
-  const rim = new THREE.Mesh(k.rim, k.rimMat); rim.scale.y = 0.5; rim.position.y = 0.07;
-  g.add(bowl, rim);
-  for (let i = 0; i < 14; i++) {                    // torrões de terra em volta
-    const m = new THREE.Mesh(k.chunk, pick(k.chunkMats)), a = rnd(0, 6.283), rr = rnd(1.0, 1.5);
-    m.position.set(Math.cos(a) * rr, 0.06, Math.sin(a) * rr);
-    m.scale.set(rnd(0.6, 1.5), rnd(0.4, 1), rnd(0.6, 1.5)); m.rotation.y = rnd(0, 6.283);
-    g.add(m);
+function makeRift(zA, zB) {                         // zA = borda mais perto (z maior), zB = borda mais longe
+  const k = getRiftKit(), grp = new THREE.Group(), W = 800, D = 20;
+  const wall = (z, flip) => {                       // paredão de terra que escurece até o preto lá embaixo
+    const geo = new THREE.PlaneGeometry(W, D, 1, 10), p = geo.attributes.position, col = [];
+    for (let i = 0; i < p.count; i++) { const sh = Math.pow(1 - (D / 2 - p.getY(i)) / D, 2.4); col.push(sh, sh * 0.9, sh * 0.8); }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.Mesh(geo, k.wallMat);
+    m.position.set(0, -D / 2, z);
+    if (flip) m.rotation.y = Math.PI;
+    return m;
+  };
+  grp.add(wall(zA + 1.4, true), wall(zB - 1.4, false));      // 1,4 m para fora das bordas: cobre a borda irregular
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, zA - zB + 2.8).rotateX(-Math.PI / 2), k.floorMat);
+  floor.position.set(0, -D, (zA + zB) / 2);
+  grp.add(floor);
+  for (let i = 0; i < 44; i++) {                    // pedras soltas na beirada, fora da pista
+    const m = new THREE.Mesh(k.chunk, pick(k.chunkMats)), side = Math.random() < 0.5 ? -1 : 1;
+    m.position.set(side * (6 + Math.pow(Math.random(), 1.5) * 40), 0.15, Math.random() < 0.5 ? zA + rnd(0.3, 2.2) : zB - rnd(0.3, 2.2));
+    m.scale.set(rnd(0.5, 1.6), rnd(0.3, 0.9), rnd(0.5, 1.6)); m.rotation.y = rnd(0, 6.283);
+    grp.add(m);
   }
-  g.scale.setScalar(r);
-  g.position.set(x, 0, z);
-  scene.add(g);
-  return { mesh: g, x, z, r };
+  scene.add(grp);
+  for (let i = scenery.length - 1; i >= 0; i--) {   // tira cactos/pedras que já estavam no lugar
+    const o = scenery[i];
+    if (o.z < zA + 3 && o.z > zB - 3) { scene.remove(o.mesh); scenery.splice(i, 1); }
+  }
+  return { mesh: grp, zA, zB };
 }
-function holeLanes(z) {                            // faixas com buraco perto de z
-  const set = new Set();
-  holes.forEach((h) => { if (Math.abs(h.z - z) < 14) LANES.forEach((lx, i) => { if (Math.abs(lx - h.x) < 1.5) set.add(i); }); });
-  return set;
+function dropRift(r) {
+  scene.remove(r.mesh);
+  r.mesh.traverse((m) => { if (m.geometry && m.geometry !== riftKit.chunk) m.geometry.dispose(); });
 }
-function spawnHoles(z) {
-  const busy = new Set(obstacles.filter((o) => o.arr === LANES && Math.abs(o.z - z) < 14).map((o) => o.lane));
-  const free = shuffle3().filter((l) => !busy.has(l));
-  const n = Math.min(free.length - 1, Math.random() < 0.3 ? 2 : 1);     // nunca fecha a pista inteira
-  for (let i = 0; i < n; i++) holes.push(makeHole(LANES[free[i]], z - i * rnd(6, 12), rnd(2.1, 2.5)));
+
+function fallDeath(P) {                             // caiu na fenda: a lagartixa despenca no escuro e os alunos aparecem na outra beirada
+  const r = rifts.find((q) => cz < q.zA && cz > q.zB) || rifts[0];
+  state = 'dead';
+  timeReset();
+  endTimer = 3.8; deadT = 0; deadShown = false;
+  deadInfo = { x: P.x, y: 0, z: r.zB - 7.1, plane: false, boat: false, fall: true, safeZ: r.zB - 9 };   // z: eles correm até a borda de lá (z + 5,5)
+  fallAnim = { v: 0, sp: rnd(2, 5) * (Math.random() < 0.5 ? -1 : 1) };
+  stopEngine();
+  hud.warn.classList.add('hidden');
+  burst(P.x, 0.3, cz, [0x8a5a2b, 0xb8854a, 0x5a3a1a, 0xd9b27a], 30, 14);
+  tone(760, 1.1, 'sine', 0.12, 80);
+}
+
+/* ---- lagartixa bege: segure ESPAÇO para pular mais alto ---- */
+function buildGecko() {
+  const g = new THREE.Group(), body = new THREE.Group();
+  const skin = new THREE.MeshLambertMaterial({ color: 0xd9c59a }), light = new THREE.MeshLambertMaterial({ color: 0xefe2c2 });
+  const spot = new THREE.MeshLambertMaterial({ color: 0xb59a68 }), white = new THREE.MeshLambertMaterial({ color: 0xfff7e0 }), black = new THREE.MeshBasicMaterial({ color: 0x15100a });
+  const ball = (mat, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); return m; };
+  body.add(ball(skin, 0.9, 0.5, 1.6, 0, 0.95, 0));                 // corpo
+  body.add(ball(light, 0.7, 0.3, 1.3, 0, 0.72, 0));                // barriga
+  body.add(ball(skin, 0.62, 0.45, 0.9, 0, 0.98, -1.85));           // cabeça (a frente é -Z)
+  [-1, 1].forEach((sd) => {
+    body.add(ball(white, 0.2, 0.2, 0.2, sd * 0.42, 1.3, -1.95));
+    body.add(ball(black, 0.09, 0.09, 0.09, sd * 0.45, 1.33, -2.1));
+  });
+  [[-0.3, 1.4, -0.5], [0.35, 1.38, 0.2], [-0.2, 1.36, 0.9], [0.3, 1.3, -1.2], [0, 1.42, 0.5]].forEach(([x, y, z]) => body.add(ball(spot, 0.22, 0.08, 0.22, x, y, z)));
+  const tail = new THREE.Group();
+  tail.position.set(0, 0, 1.4);
+  for (let i = 0; i < 6; i++) tail.add(ball(skin, Math.max(0.1, 0.5 - i * 0.075), Math.max(0.08, 0.38 - i * 0.055), 0.45, 0, 0.85 - i * 0.05, 0.1 + i * 0.62));
+  body.add(tail);
+  const legs = [];
+  [[-1, -0.9, 0], [1, -0.9, Math.PI], [-1, 0.85, Math.PI], [1, 0.85, 0]].forEach(([sd, z, ph]) => {
+    const p = new THREE.Group(), inner = new THREE.Group();
+    p.position.set(sd * 0.95, 0.8, z);
+    inner.rotation.z = sd * 0.5;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.62, 8), skin); leg.position.y = -0.3;
+    inner.add(leg, ball(skin, 0.24, 0.09, 0.34, 0, -0.64, -0.08));
+    p.add(inner); body.add(p); legs.push({ p, ph });
+  });
+  g.add(body);
+  g.scale.setScalar(1.1);
+  g.userData = { legs, tail };
+  return g;
+}
+function updateGecko(dt, P) {
+  const want = !!keys[' '];
+  if (gk.grounded) {
+    P.y = 0;
+    if (want && !gk.held && !finishing) { gk.vy = GK_V0; gk.grounded = false; gk.t = 0; tone(380, 0.16, 'sine', 0.1, 760); }   // toque rápido = pulo baixo
+  }
+  if (!gk.grounded) {
+    gk.t += dt;
+    const hold = want && gk.vy > 0 && gk.t < GK_HOLD;               // segurando: a gravidade pesa menos enquanto sobe = pulo mais alto e mais longo
+    gk.vy -= GK_G * (hold ? 0.28 : 1) * dt;
+    P.y += gk.vy * dt;
+    if (P.y <= 0 && gk.vy <= 0) { P.y = 0; gk.vy = 0; gk.grounded = true; gk.t = 0; }
+  }
+  gk.held = want;
+  carObj.rotation.x = gk.grounded ? 0 : Math.max(-0.45, Math.min(0.45, gk.vy * 0.03));
+  gk.gt += dt * (6 + speed * 0.35);
+  const air = !gk.grounded;
+  geckoModel.userData.legs.forEach((l) => { l.p.rotation.x = air ? (l.ph ? 0.8 : -0.8) : Math.sin(gk.gt + l.ph) * 0.65; });
+  geckoModel.userData.tail.rotation.y = Math.sin(gk.gt * 0.7) * 0.25;
 }
 
 function spawnRow9() {                             // céu (fase 3): sempre existe uma janela de 5 filas livres (dá folga de 1 fila)
@@ -1104,6 +1187,11 @@ function revive() {
   enemies.forEach((e) => scene.remove(e.mesh)); enemies = [];
   if (missile) { scene.remove(missile.mesh); missile = null; }
   warn = null; hud.warn.classList.add('hidden');
+  if (deadInfo && deadInfo.fall) {                  // caiu na fenda: volta do outro lado, no chão
+    cz = deadInfo.safeZ; fallAnim = null;
+    carObj.position.set(carObj.position.x, 0, cz); carObj.rotation.set(0, 0, 0);
+    gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 };
+  }
   carObj.visible = true;
   setModel();
   speed = CRUISE; invuln = REVIVE_INVULN; adT = rnd(20, 35);
@@ -1383,6 +1471,7 @@ function update(dt) {
   const tx = centered ? 0 : (plane ? arr[lane] : laneX(lane));
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
   P.z = cz;
+  if (LV.gecko && mode === 'car' && !pu) updateGecko(dt, P);
   carObj.rotation.z = (P.x - tx) * (plane ? 0.06 : 0.05);
   if (pu) updatePU(dt);
   else if (intro) {                                  // decolagem
@@ -1393,7 +1482,7 @@ function update(dt) {
   else if (LV.plane) P.y = finishing ? ALT * Math.max(0, Math.min(1, rem / LAND)) : ALT;
   if (!state || state !== 'playing') return;
   if (eng) eng.update(speed);
-  if (invuln > 0) { invuln -= dt; (plane ? planeModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
+  if (invuln > 0) { invuln -= dt; (plane ? planeModel : LV.gecko ? geckoModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
   gun.visible = !!LV.enemy && mode === 'car';
   const air = plane && P.y > 6;
   streaks.visible = air;
@@ -1409,9 +1498,16 @@ function update(dt) {
     while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
     if (nextObs > cz - 175) nextObs = cz - 175 - rnd(...LV.obsGap);
   }
-  if (curWorld && LV.craters && !pu && !intro && !finishing && rem > LAND + 45) {   // buracos na pista (deserto)
-    if (cz - 175 < nextHole - 80) nextHole = cz - 175;
-    while (cz - 175 < nextHole) { spawnHoles(cz - 175); nextHole -= rnd(...LV.craters); }
+  if (LV.rifts && !pu && !intro && !finishing) {         // fendas que rasgam o mapa inteiro
+    if (cz - 175 < nextRift - 80) nextRift = cz - 175;
+    let guard = 0;
+    while (cz - 175 < nextRift && guard++ < 6 && rifts.length < 6) {
+      const zA = nextRift, zB = zA - rnd(...LV.riftLen);
+      if (zB < STOP_Z + 220) { nextRift = -1e9; break; }                 // nada perto da chegada
+      if (obstacles.some((o) => o.z < zA + 14 && o.z > zB - 14)) { nextRift -= 14; continue; }
+      rifts.push(makeRift(zA, zB)); syncRifts();
+      nextRift = zB - rnd(...LV.rifts);
+    }
   }
   if (!LV.night) {
     if (nextScene > cz + 40) nextScene = cz + 40;
@@ -1434,19 +1530,13 @@ function update(dt) {
     if (o.z > cz + 15) { scene.remove(o.mesh); obstacles.splice(i, 1); continue; }
     if (!pu && invuln <= 0 && (!finishing || rem > 40)) {
       const h = HIT[o.kind];
-      if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && Math.abs(o.y - P.y) < 5) return explode(P.x, P.y, cz);
+      if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && (LV.gecko ? P.y < (h.hh || 2) * 0.8 : Math.abs(o.y - P.y) < 5)) return explode(P.x, P.y, cz);
     }
   }
 
-  // ---- buracos: cair num deles é morte normal (explosão + alunos correndo) ----
-  for (let i = holes.length - 1; i >= 0; i--) {
-    const h = holes[i];
-    if (h.z > cz + 15) { scene.remove(h.mesh); holes.splice(i, 1); continue; }
-    if (!pu && invuln <= 0 && (!finishing || rem > 40) && Math.hypot(P.x - h.x, cz - h.z) < h.r * 0.85) {
-      burst(P.x, 0.4, cz, [0x8a5a2b, 0xb8854a, 0x5a3a1a, 0xd9b27a], 40, 14);
-      return explode(P.x, P.y, cz);
-    }
-  }
+  // ---- fendas: passar pulando ou cair ----
+  for (let i = rifts.length - 1; i >= 0; i--) if (rifts[i].zB > cz + 20) { dropRift(rifts[i]); rifts.splice(i, 1); syncRifts(); }
+  if (LV.gecko && gk.grounded && riftAt(cz, 0.8)) return fallDeath(P);
 
   // ---- míssil ----
   if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
@@ -1468,7 +1558,7 @@ function update(dt) {
   }
 
   // ---- power-up (item no chão) ----
-  if (!pu && mode === 'car' && !LV.plane && !finishing && rem > 700 && !puItem && !warn && !missile && !secretBusy() && (nextPU -= dt) <= 0) spawnPUItem();
+  if (!pu && mode === 'car' && !LV.plane && !LV.gecko && !finishing && rem > 700 && !puItem && !warn && !missile && !secretBusy() && (nextPU -= dt) <= 0) spawnPUItem();
   if (puItem) {
     puItem.t += dt;
     puItem.inner.rotation.y += 2.5 * dt;
@@ -3236,12 +3326,18 @@ function loop() {
   else if (state === 'dead') {
     updateParticles(dt);
     deadT += dt;
+    if (deadInfo.fall && fallAnim && carObj.visible) {          // despenca na fenda girando
+      fallAnim.v += 40 * dt;
+      carObj.position.y -= fallAnim.v * dt;
+      carObj.rotation.x += fallAnim.sp * dt; carObj.rotation.z += fallAnim.sp * 0.6 * dt;
+      if (carObj.position.y < -24) carObj.visible = false;
+    }
     if (deadInfo.boss) setFade('#000', Math.max(0, Math.min(1, (deadT - 0.9) / 0.9)), 0);   // tudo preto
     if (deadInfo.boat && !uw && deadT > 0.7) {      // o barco afunda: tudo azul com partículas
       setUnderwater(true); camSnap = true;
       bubbles(deadInfo.x, -4, deadInfo.z, 70);
     }
-    if (!deadShown && deadT > (deadInfo.boat ? 1.4 : 0.2)) showStudents();
+    if (!deadShown && deadT > (deadInfo.boat ? 1.4 : deadInfo.fall ? 1.2 : 0.2)) showStudents();
     deadSprites.forEach((m) => {
       const r = m.userData.run;
       if (m.position.z < r.tz) { m.position.z = Math.min(r.tz, m.position.z + 32 * dt); m.position.y = r.base + r.h / 2 + Math.abs(Math.sin(deadT * 11)) * 0.3; }
@@ -3258,7 +3354,7 @@ function loop() {
   if (carObj) {
     const P = carObj.position, plane = mode === 'plane', boat = mode === 'boat';
     const k = 1 - Math.exp(-7 * dt);
-    let ty = P.y + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
+    let ty = (LV.gecko ? Math.max(0, P.y) * 0.5 : P.y) + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
     if (uw) { ty = -5.5; tOff = 12; }
     if (boss && boss.air) { ty = P.y + 5.5; tOff = 15; }
     const hd = portal ? carObj.rotation.y : 0, sn = Math.sin(hd), cs = Math.cos(hd);   // cena da curva: câmera atrás do carro, na direção dele
