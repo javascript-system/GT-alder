@@ -14,6 +14,10 @@ let loaded = false;
 let typer = null;
 let typing = false;
 let level = 1;
+const vText = document.createElement('p');
+vText.className = 'big hidden';
+vText.style.cssText = 'max-width:16em;padding:24px;line-height:1.3;font-family:Georgia,serif';
+$('s-victory').appendChild(vText);
 
 function show(id) {
   current = id;
@@ -103,7 +107,7 @@ function goAgain() {
   if (current === 's-victory') show('s-again');
 }
 
-Game.onEnd = (result, lv, canRevive) => {
+Game.onEnd = (result, lv, canRevive, endText) => {
   if (current !== 'playing') return;      // ignora fim de fase atrasado (ex.: depois do Ctrl+E)
   level = lv;
   $('hud').classList.add('hidden');
@@ -113,8 +117,11 @@ Game.onEnd = (result, lv, canRevive) => {
   wmEl.classList.add('hidden'); wmCb = null;
   if (result === 'win' && lv >= 4) {
     // vitória final: a imagem tem texto, então aparece sozinha; depois só o botão
+    $('victory-img').classList.toggle('hidden', !!endText);   // chefão do deserto: texto no lugar da imagem
+    vText.textContent = endText || '';
+    vText.classList.toggle('hidden', !endText);
     show('s-victory');
-    victoryTimer = setTimeout(goAgain, 8000);
+    victoryTimer = setTimeout(goAgain, endText ? 12000 : 8000);
   } else if (result === 'win') {
     $('win-sub').textContent = (Game.inSecret() ? {
       1: 'O deserto não acabou... o chão começou a rachar, e agora você vai ter que correr como uma lagartixa e pular as fendas.',
