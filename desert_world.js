@@ -11,8 +11,10 @@ export const DesertWorld = {
     cactus: { dir: 'cactus', size: 5, rot: 0, byY: true },
     // lagartixa da fase 2 (objects/lizard/lizard.obj). noTex = cor única bege. Se ela andar de costas, ponha flip: true; se ficar pequena/grande, mude size.
     lizard: { dir: 'lizard', size: 3.2, rot: 0, align: 'wide', noTex: true },
+    // jato da fase 4 (objects/jet/jet.obj + jet.mtl). Se ele voar de costas, troque rot (Math.PI <-> 0); se ficar grande/pequeno, mude size.
+    jet: { dir: 'jet', size: 5, rot: Math.PI },
   },
-  fallbackColor: { cactus: 0x3c9a3e, lizard: 0xd9c59a },   // lizard: o bege da lagartixa
+  fallbackColor: { cactus: 0x3c9a3e, lizard: 0xd9c59a, jet: 0xb8bcc8 },   // lizard: o bege da lagartixa
 
   // fases do deserto. Fase 1 = igual à fase 1 normal, só que na areia.
   levels: {
@@ -44,9 +46,19 @@ export const DesertWorld = {
       finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [60, 110], missile: [14, 26], enemy: null,   // obsGap grande: poucos inimigos na estrada normal
       mirage: { gap: [110, 200], len: [12, 19], three: 0.5 },
       sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
-      final: true,             // ao chegar: tela de vitória. Para criar a fase 4, tire isto daqui e adicione 4: { ... }
       intro: 'DESERTO FASE 3: miragens! Em cada bifurcação só uma via é real: é a que tem inimigos no chão. Você não pode frear. Miragem vai falhando em pedaços.',
       introMs: 7500,
+    },
+    // Fase 4: igual à fase 4 normal (noite, decolagem, 9 filas no céu), mas você pilota um JATO e embaixo tem o deserto.
+    // Bem mais rápido, bem mais obstáculos, e o jato ocupa só 1 fila das 9 (jet: true). Ao pousar: tela de vitória.
+    // row9.free = meia largura da janela livre (1 = 3 filas livres); row9.n = obstáculos por fileira; land = distância (m) da descida para o pouso.
+    4: {
+      finish: 4500, cruise: 62, min: 45, max: 88, obsGap: [26, 44], missile: [24, 36], warnT: 2.4, enemy: null,
+      plane: true, jet: true, night: true, scenery: true, sand: true, land: 230,
+      row9: { free: 1, n: [2, 4] },
+      final: true,             // ao pousar: tela de vitória. Para criar a fase 5, tire isto daqui e adicione 5: { ... }
+      intro: 'DESERTO FASE 4: você é um JATO! Muito mais rápido, e ocupa só 1 fila. Desvie de tudo!',
+      introMs: 5000,
     },
   },
 
