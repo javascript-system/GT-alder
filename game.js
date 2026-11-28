@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { DesertWorld } from './desert_world.js';
+import { createDesertBoss } from './desert_boss.js';
 
 /* ================= CONFIG ================= */
 const LANES = [-3.4, 0, 3.4];                                   // estrada: 3 faixas
@@ -761,6 +762,7 @@ function start(lv = 1, opts = {}) {
     boss.stu.forEach((s) => scene.add(s.m));
     enterFight();
   }
+  if (curWorld && LV.boss) DB.begin(false);         // fase 5 do deserto: direto na caverna
 }
 
 /* ================= SPAWN ================= */
@@ -1670,6 +1672,7 @@ function updateBoat(dt) {
 
 /* ================= UPDATE ================= */
 function update(dt) {
+  if (DB.active) { DB.update(dt); return; }   // chefão do deserto (desert_boss.js)
   if (boss) { updateBoss(dt); return; }
   if (outro) { updateOutro(dt); return; }
   if (portal) { updatePortal(dt); return; }
@@ -1700,7 +1703,7 @@ function update(dt) {
     }
   } else {
     speed = Math.max(1.2, Math.min(speed, Math.sqrt(2 * 10 * Math.max(rem, 0))));
-    if (rem < 0.5) { speed = 0; if (LV.plane && !curWorld) startOutro(); else win(); }
+    if (rem < 0.5) { speed = 0; if (LV.plane && !curWorld) startOutro(); else if (LV.toBoss) startDesertBoss(true); else win(); }
   }
   cz -= speed * dt;
 
@@ -2375,7 +2378,7 @@ function buildBossStudents() {
 }
 
 
-function clearAll() { clearWorld(); clearBoss(); clearPortal(); }
+function clearAll() { clearWorld(); clearBoss(); clearPortal(); DB.clear(); }
 
 /* ---------- cena: avião inimigo bate na casa ---------- */
 function startBossCut() {
@@ -3580,6 +3583,29 @@ function updatePortal(dt) {
   hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h';
 }
 
+
+/* ================= CHEFÃO DO DESERTO (desert_boss.js) ================= */
+function startDesertBoss(fromLanding) {             // fase 4 do deserto pousou: a rua quebra e começa a fase 5
+  level = 5; LV = curWorld.levels[5];
+  FINISH = LV.finish; STOP_Z = -(FINISH + 16); CRUISE = LV.cruise; MIN_SPEED = LV.min; MAX_SPEED = LV.max;
+  clearWorld(); finishing = false; intro = null; invuln = 0; pu = null; lz = null; revived = false;
+  setNight(true); setTerrain();
+  DB.begin(fromLanding);
+}
+const DB = createDesertBoss({
+  THREE, scene, camera, hemi, sun, keys, rnd, pick, sfx, tone, noise, hud, students, makeStudent, makeFire, burst, say, setFade,
+  explode, setMusic, updateParticles,
+  get templates() { return templates; }, get ground() { return ground; }, get road() { return road; },
+  get carObj() { return carObj; }, get jetModel() { return jetModel; }, get stars() { return stars; }, get streaks() { return streaks; },
+  get cz() { return cz; }, set cz(v) { cz = v; },
+  get speed() { return speed; }, set speed(v) { speed = v; },
+  get lane() { return lane; }, set lane(v) { lane = v; },
+  camSnap: () => { camSnap = true; },
+  shake: (v) => { shake = Math.max(shake, v); },
+  engine: (on) => (on ? engineForMode() : stopEngine()),
+  prep: () => { mode = 'plane'; lane = 4; setModel(); engineForMode(); camSnap = true; },
+  win: (text) => { state = 'won'; stopEngine(); setTimeout(() => Game.onEnd && Game.onEnd('win', 4, false, text), 900); },
+});
 
 /* ================= LOOP ================= */
 const clock = new THREE.Clock();
