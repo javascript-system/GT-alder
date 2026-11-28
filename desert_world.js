@@ -56,9 +56,15 @@ export const DesertWorld = {
       finish: 4500, cruise: 62, min: 45, max: 88, obsGap: [26, 44], missile: [24, 36], warnT: 2.4, enemy: null,
       plane: true, jet: true, night: true, scenery: true, sand: true, land: 230,
       row9: { free: 1, n: [2, 4] },
-      final: true,             // ao pousar: tela de vitória. Para criar a fase 5, tire isto daqui e adicione 5: { ... }
+      toBoss: true,            // ao pousar: a rua quebra e começa a fase 5 (chefão, desert_boss.js)
       intro: 'DESERTO FASE 4: você é um JATO! Muito mais rápido, e ocupa só 1 fila. Desvie de tudo!',
       introMs: 5000,
+    },
+    // Fase 5: CHEFÃO na caverna de lava (desert_boss.js faz tudo). bossFight faz a morte mostrar "Aldemir morreu"; música: desert_boss.mp3.
+    5: {
+      finish: 1e6, cruise: 86, min: 38, max: 118, obsGap: [40, 60], missile: [9999, 9999], enemy: null,
+      boss: true, bossFight: true, jet: true, night: true,
+      intro: 'CHEFÃO: a caverna é a sua última chance!', introMs: 3500,
     },
   },
 
