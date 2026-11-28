@@ -195,7 +195,7 @@ function loadAssets(onProgress = () => {}) {
     boatModel.visible = false;
     headlight = new THREE.PointLight(0xbfd4ff, 300, 70);
     headlight.position.set(0, 3, -8);
-    geckoModel = buildGecko(); geckoModel.visible = false;
+    geckoModel = templates.lizard.clone(true); geckoModel.visible = false;
     carObj.add(carModel, planeModel, boatModel, geckoModel, gun = buildGun(), headlight);
     scene.add(carObj);
 
@@ -644,7 +644,7 @@ let ammo = MAG, reloading = false;
 let gunCd = 0, gunFlash = 0, adT = 30, nextEnemy = 3, hintTimer;
 let nextObs, nextScene, nextMissile, warn, missile, houseObj, beepT, flash;
 // deserto fase 2: lagartixa que pula + fendas que rasgam a pista e o chão inteiros (LV.gecko / LV.rifts em desert_world.js)
-const GK_G = 38, GK_V0 = 9.5, GK_HOLD = 0.32;          // gravidade, impulso do pulo baixo, tempo máximo que segurar ESPAÇO ainda "estica" o pulo
+const GK_G = 38, GK_V0 = 9.5, GK_HOLD = 0.5, GK_HOLD_G = 0.15;          // gravidade, impulso do pulo baixo, tempo máximo que segurar ESPAÇO ainda "estica" o pulo
 let rifts = [], nextRift = -170, gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }, geckoModel, fallAnim = null;
 let revived = false, invuln = 0, pu = null, puItem = null, nextPU = 30, coins = 0, coinT = 0, safe9 = 4, camSnap = true, camOff = 9.5;
 const keys = {};
@@ -880,38 +880,7 @@ function fallDeath(P) {                             // caiu na fenda: a lagartix
   tone(760, 1.1, 'sine', 0.12, 80);
 }
 
-/* ---- lagartixa bege: segure ESPAÇO para pular mais alto ---- */
-function buildGecko() {
-  const g = new THREE.Group(), body = new THREE.Group();
-  const skin = new THREE.MeshLambertMaterial({ color: 0xd9c59a }), light = new THREE.MeshLambertMaterial({ color: 0xefe2c2 });
-  const spot = new THREE.MeshLambertMaterial({ color: 0xb59a68 }), white = new THREE.MeshLambertMaterial({ color: 0xfff7e0 }), black = new THREE.MeshBasicMaterial({ color: 0x15100a });
-  const ball = (mat, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); return m; };
-  body.add(ball(skin, 0.9, 0.5, 1.6, 0, 0.95, 0));                 // corpo
-  body.add(ball(light, 0.7, 0.3, 1.3, 0, 0.72, 0));                // barriga
-  body.add(ball(skin, 0.62, 0.45, 0.9, 0, 0.98, -1.85));           // cabeça (a frente é -Z)
-  [-1, 1].forEach((sd) => {
-    body.add(ball(white, 0.2, 0.2, 0.2, sd * 0.42, 1.3, -1.95));
-    body.add(ball(black, 0.09, 0.09, 0.09, sd * 0.45, 1.33, -2.1));
-  });
-  [[-0.3, 1.4, -0.5], [0.35, 1.38, 0.2], [-0.2, 1.36, 0.9], [0.3, 1.3, -1.2], [0, 1.42, 0.5]].forEach(([x, y, z]) => body.add(ball(spot, 0.22, 0.08, 0.22, x, y, z)));
-  const tail = new THREE.Group();
-  tail.position.set(0, 0, 1.4);
-  for (let i = 0; i < 6; i++) tail.add(ball(skin, Math.max(0.1, 0.5 - i * 0.075), Math.max(0.08, 0.38 - i * 0.055), 0.45, 0, 0.85 - i * 0.05, 0.1 + i * 0.62));
-  body.add(tail);
-  const legs = [];
-  [[-1, -0.9, 0], [1, -0.9, Math.PI], [-1, 0.85, Math.PI], [1, 0.85, 0]].forEach(([sd, z, ph]) => {
-    const p = new THREE.Group(), inner = new THREE.Group();
-    p.position.set(sd * 0.95, 0.8, z);
-    inner.rotation.z = sd * 0.5;
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.62, 8), skin); leg.position.y = -0.3;
-    inner.add(leg, ball(skin, 0.24, 0.09, 0.34, 0, -0.64, -0.08));
-    p.add(inner); body.add(p); legs.push({ p, ph });
-  });
-  g.add(body);
-  g.scale.setScalar(1.1);
-  g.userData = { legs, tail };
-  return g;
-}
+/* ---- lagartixa: modelo objects/lizard pintado de bege (desert_world.js). Segure ESPAÇO para pular mais alto ---- */
 function updateGecko(dt, P) {
   const want = !!keys[' '];
   if (gk.grounded) {
@@ -921,16 +890,14 @@ function updateGecko(dt, P) {
   if (!gk.grounded) {
     gk.t += dt;
     const hold = want && gk.vy > 0 && gk.t < GK_HOLD;               // segurando: a gravidade pesa menos enquanto sobe = pulo mais alto e mais longo
-    gk.vy -= GK_G * (hold ? 0.28 : 1) * dt;
+    gk.vy -= GK_G * (hold ? GK_HOLD_G : 1) * dt;
     P.y += gk.vy * dt;
     if (P.y <= 0 && gk.vy <= 0) { P.y = 0; gk.vy = 0; gk.grounded = true; gk.t = 0; }
   }
   gk.held = want;
   carObj.rotation.x = gk.grounded ? 0 : Math.max(-0.45, Math.min(0.45, gk.vy * 0.03));
   gk.gt += dt * (6 + speed * 0.35);
-  const air = !gk.grounded;
-  geckoModel.userData.legs.forEach((l) => { l.p.rotation.x = air ? (l.ph ? 0.8 : -0.8) : Math.sin(gk.gt + l.ph) * 0.65; });
-  geckoModel.userData.tail.rotation.y = Math.sin(gk.gt * 0.7) * 0.25;
+  geckoModel.rotation.y = gk.grounded ? Math.sin(gk.gt) * 0.12 : 0;     // balança de um lado para o outro ao correr
 }
 
 function spawnRow9() {                             // céu (fase 3): sempre existe uma janela de 5 filas livres (dá folga de 1 fila)
@@ -1502,7 +1469,7 @@ function update(dt) {
     if (cz - 175 < nextRift - 80) nextRift = cz - 175;
     let guard = 0;
     while (cz - 175 < nextRift && guard++ < 6 && rifts.length < 6) {
-      const zA = nextRift, zB = zA - rnd(...LV.riftLen);
+      const zA = nextRift, zB = zA - (Math.random() < (LV.bigRift || 0) ? rnd(...LV.bigLen) : rnd(...LV.riftLen));
       if (zB < STOP_Z + 220) { nextRift = -1e9; break; }                 // nada perto da chegada
       if (obstacles.some((o) => o.z < zA + 14 && o.z > zB - 14)) { nextRift -= 14; continue; }
       rifts.push(makeRift(zA, zB)); syncRifts();
