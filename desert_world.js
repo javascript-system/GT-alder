@@ -4,6 +4,7 @@
 export const DesertWorld = {
   id: 'desert',
   name: 'Deserto Secreto',
+  music: 'desert_theme.mp3',   // música do deserto (mesma pasta do music.mp3). musicVolume: 0.55 por padrão
 
   // modelos extras (pasta objects/<dir>/<file>.obj + .mtl). Se o arquivo tiver outro nome, ponha file: 'nome'.
   models: {
