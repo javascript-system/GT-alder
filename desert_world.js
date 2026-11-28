@@ -33,8 +33,19 @@ export const DesertWorld = {
       gecko: true,
       rifts: [55, 105], riftLen: [10, 19], bigRift: 0.3, bigLen: [22, 28],
       sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
-      final: true,             // ao chegar: tela de vitória. Para criar a fase 3, tire isto daqui e adicione 3: { ... }
       intro: 'DESERTO FASE 2: você é uma lagartixa! ESPAÇO pula (segure para pular mais alto). Cuidado com as fendas!',
+    },
+    // Fase 3: MIRAGENS. Você é o carro (com o power-up da lagartixa verde, como na fase 1). De tempos em tempos a pista vira uma bifurcação de 2 ou 3 vias (faixas, A/D):
+    // só UMA tem chão de verdade, as outras são buracos. O que aparece na tela pode mentir: buraco desenhado no chão real ou chão desenhado sobre buraco.
+    // A miragem PISCA a verdade, e a sombra de um aluno voando por cima de uma via mostra o chão de verdade dela.
+    // mirage.gap = distância (m) entre uma bifurcação e a próxima; len = comprimento do trecho (12-19 m, a lagartixa verde consegue pular); three = chance (0 a 1) de ter 3 vias (senão 2).
+    3: {
+      finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [30, 55], missile: [14, 26], enemy: null,
+      mirage: { gap: [90, 160], len: [12, 19], three: 0.5 },
+      sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
+      final: true,             // ao chegar: tela de vitória. Para criar a fase 4, tire isto daqui e adicione 4: { ... }
+      intro: 'DESERTO FASE 3: miragens! Em cada bifurcação só uma via tem chão de verdade. O que pisca é miragem, e a sombra dos alunos mostra o chão real.',
+      introMs: 7000,
     },
   },
 
