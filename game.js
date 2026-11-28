@@ -128,6 +128,8 @@ function alignObj(obj, cfg) {
 }
 
 const HIT = {}; // hitbox real de cada modelo
+const jetOn = () => !!(curWorld && LV.jet && jetModel);    // deserto fase 4: jato (ocupa só 1 das 9 filas)
+const planeHW = () => (jetOn() ? 2.0 : 4.0);                // meia largura de colisão no ar
 
 function loadModel(key) {
   const cfg = MODELS[key];
@@ -191,13 +193,15 @@ function loadAssets(onProgress = () => {}) {
     carModel = templates.car.clone(true);
     planeModel = templates.plane.clone(true);
     planeModel.visible = false;
+    jetModel = templates.jet ? templates.jet.clone(true) : null;   // deserto fase 4: jato no lugar do avião (objects/jet/jet.obj)
+    if (jetModel) jetModel.visible = false;
     boatModel = templates.boat.clone(true);
     boatModel.visible = false;
     headlight = new THREE.PointLight(0xbfd4ff, 300, 70);
     headlight.position.set(0, 3, -8);
     geckoModel = templates.lizard.clone(true); geckoModel.visible = false;
     lzModel = templates.lizard.clone(true); lzModel.visible = false; greenify(lzModel);   // power-up do deserto: lagartixa VERDE
-    carObj.add(carModel, planeModel, boatModel, geckoModel, lzModel, gun = buildGun(), headlight);
+    carObj.add(carModel, planeModel, ...(jetModel ? [jetModel] : []), boatModel, geckoModel, lzModel, gun = buildGun(), headlight);
     scene.add(carObj);
 
     crocL = Math.max(1, new THREE.Box3().setFromObject(templates.crocodile).getSize(new THREE.Vector3()).z);
@@ -417,15 +421,15 @@ function buildSlabs() {
   if (LV.plane) {
     const hz = STOP_Z - 284;                                  // casa: longe, depois da floresta
     addSlab('road', 50, -170, 10.2, 0.04);                    // pista de decolagem
-    addSlab('land', STOP_Z - 70, hz - 200, 600, 0);           // terra firme: a água acaba na margem
+    if (!curWorld) addSlab('land', STOP_Z - 70, hz - 200, 600, 0);   // terra firme: a água acaba na margem
     addSlab('road', STOP_Z + 260, hz - 10, 10.2, 0.04);       // pista de pouso (sobre a água) -> estrada até a casa
   } else if (LV.boat) {
     addSlab('land', STOP_Z - 8, STOP_Z - 78, 110, 1.6);       // ilha da chegada
   }
 }
 function setTerrain() {
-  const wl = !!(LV.boat || LV.plane);
-  ground.visible = road.visible = !wl;
+  const wl = !!(LV.boat || (LV.plane && !curWorld));        // deserto fase 4: voa sobre o chão de areia (sem água)
+  ground.visible = !wl; road.visible = !wl && !LV.plane;
   water.visible = deepPlane.visible = wl;
   snow.visible = !!LV.boat;
   waterY = LV.plane ? -1.5 : 0;
@@ -453,7 +457,7 @@ function setNight(on) {
   hemi.intensity = on ? 0.6 : 1.2; hemi.color.setHex(on ? (red ? 0xff6a55 : 0x8899ff) : 0xffffff); hemi.groundColor.setHex(on ? (red ? 0x2a0808 : 0x111122) : (LV.groundCol ?? (LV.boat ? 0x2a6a8a : 0x557744)));
   sun.intensity = on ? 0.7 : 1.8; sun.color.setHex(on ? (red ? 0xff8877 : 0x99aaff) : (LV.sunCol ?? 0xffffff));
   ground.material.map = on ? null : grassTex;
-  ground.material.color.setHex(on ? (red ? 0x1c0c0c : 0x0b1a10) : (grassTex ? 0xffffff : 0x3f8f3a));
+  ground.material.color.setHex(on ? (red ? 0x1c0c0c : (curWorld && LV.plane ? 0x6b5830 : 0x0b1a10)) : (grassTex ? 0xffffff : 0x3f8f3a));
   ground.material.needsUpdate = true;
   road.material.color.setHex(on ? (red ? 0x8a6f6f : 0x666677) : 0xffffff);
   slabs.forEach((m) => m.userData.top.color.setHex(on ? m.userData.nightTint : 0xffffff));
@@ -638,7 +642,7 @@ let mode = 'car';   // car | plane
 let boatModel, crocModel, crocL = 8, shake = 0;
 const crocClip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e4);
 let croc = { gap: 40, stage: 1, vis: 0, clipK: 0, x: 0 }, bs = { vx: 0, pitch: 0, roll: 0, wake: 0, slow: 0, floorT: 0, floor: 0 };
-let carObj, carModel, planeModel, gun, speed, lane, cz = 0, finishing, endTimer, deadT, deadInfo, deadShown;
+let carObj, carModel, planeModel, jetModel, gun, speed, lane, cz = 0, finishing, endTimer, deadT, deadInfo, deadShown;
 let obstacles = [], scenery = [], particles = [], enemies = [], bullets = [], coinsArr = [], deadSprites = [], deadFires = [];
 const MAG = 5, SHOT_CD = 2, RELOAD_T = 5;
 let ammo = MAG, reloading = false;
@@ -693,7 +697,8 @@ function setModel() {
   carModel.visible = mode === 'car' && !LV.gecko && !lz;
   if (lzModel) lzModel.visible = mode === 'car' && !!lz;
   if (geckoModel) geckoModel.visible = mode === 'car' && !!LV.gecko;
-  planeModel.visible = mode === 'plane';
+  planeModel.visible = mode === 'plane' && !jetOn();
+  if (jetModel) jetModel.visible = mode === 'plane' && jetOn();
   boatModel.visible = mode === 'boat';
 }
 
@@ -701,7 +706,7 @@ function start(lv = 1, opts = {}) {
   curWorld = opts.world || (opts.retry ? curWorld : null);   // mundo secreto (desert_world.js) ou null = jogo normal
   if (!(lv === 5 && opts.retry)) bossReached = false;
   level = lv; LV = (curWorld ? curWorld.levels : LEVELS)[lv];
-  FINISH = LV.finish; STOP_Z = -(FINISH + 16); LAND = LV.plane ? 140 : 95;
+  FINISH = LV.finish; STOP_Z = -(FINISH + 16); LAND = LV.land || (LV.plane ? 140 : 95);
   CRUISE = LV.cruise; MIN_SPEED = LV.min; MAX_SPEED = LV.max;
   Object.keys(keys).forEach((k) => (keys[k] = false));
   fixMaterials();
@@ -717,7 +722,7 @@ function start(lv = 1, opts = {}) {
   crocClip.constant = 1e4;
   buildSlabs(); setTerrain(); setUnderwater(false);
   setNight(!!LV.night);
-  if (LV.plane) { buildWaterCrocs(); buildForest(STOP_Z - 70, STOP_Z - 400, STOP_Z - 284); }
+  if (LV.plane && !curWorld) { buildWaterCrocs(); buildForest(STOP_Z - 70, STOP_Z - 400, STOP_Z - 284); }
   carObj.visible = true;
   carObj.position.set(0, LV.bossIntro ? ALT : 0, cz);
   carObj.rotation.set(0, 0, 0);
@@ -725,16 +730,19 @@ function start(lv = 1, opts = {}) {
   secret = (lv === 1 && !curWorld && Math.random() < SECRET_CHANCE) ? makeSecret() : null;
   houseObj = templates.house.clone(true);
   houseObj.position.set(0, LV.boat ? 1.6 : 0, LV.boat ? STOP_Z - 43 : (LV.plane ? STOP_Z - 284 : -(FINISH + 36)));
+  houseObj.visible = !(curWorld && LV.plane);       // deserto fase 4: sem casa (a vitória vem ao pousar)
   scene.add(houseObj);
   intro = null; outro = null;
   if (LV.plane) {                                   // começa no chão: decolagem
     if (!LV.bossIntro) { intro = { t: 0 }; speed = 18; }
-    const ph = new THREE.Box3().setFromObject(templates.plane).getSize(new THREE.Vector3()).z / 2;
-    parkedUno = templates.car.clone(true);          // Fiat Uno esperando no fim da pista
-    parkedUno.position.set(0, 0, STOP_Z - ph - 5.6);
-    scene.add(parkedUno);
+    if (!curWorld) {
+      const ph = new THREE.Box3().setFromObject(templates.plane).getSize(new THREE.Vector3()).z / 2;
+      parkedUno = templates.car.clone(true);          // Fiat Uno esperando no fim da pista
+      parkedUno.position.set(0, 0, STOP_Z - ph - 5.6);
+      scene.add(parkedUno);
+    }
   }
-  if (!LV.night && !LV.boat) while (nextScene > -180) spawnScenery();
+  if ((!LV.night || LV.scenery) && !LV.boat) while (nextScene > -180) spawnScenery();
   hud.warn.classList.add('hidden');
   hud.hint.classList.add('hidden');
   hud.ammo.classList.add('hidden');
@@ -1143,13 +1151,15 @@ function updateGecko(dt, P) {
 }
 
 function spawnRow9() {                             // céu (fase 3): sempre existe uma janela de 5 filas livres (dá folga de 1 fila)
+  const R = LV.row9 || { free: 2, n: [1, 2] };        // free = meia largura da janela livre; n = quantos obstáculos por fileira (deserto fase 4: janela de 3 filas e 2 a 4 obstáculos)
   safe9 = Math.max(1, Math.min(7, safe9 + pick([-1, -1, 0, 0, 0, 1, 1])));
   const free = [];
-  for (let l = 0; l < 9; l++) if (Math.abs(l - safe9) > 2) free.push(l);
-  const n = 1 + Math.floor(Math.random() * 2), z = cz - 175;
+  for (let l = 0; l < 9; l++) if (Math.abs(l - safe9) > R.free) free.push(l);
+  const n = Math.min(free.length, R.n[0] + Math.floor(Math.random() * (R.n[1] - R.n[0] + 1))), z = cz - 175;
   for (let i = 0; i < n; i++) {
     const l = free.splice(Math.floor(Math.random() * free.length), 1)[0];
-    addObstacle(pick(['chicken', 'capybara']), l, z - rnd(0, 5), LANES9, true, Math.random() < 0.35 ? 'switch' : 'still', 0);
+    const o = addObstacle(pick(['chicken', 'capybara']), l, z - rnd(0, 5), LANES9, true, Math.random() < 0.35 ? 'switch' : 'still', 0);
+    o.safeW = R.free;
   }
 }
 
@@ -1478,7 +1488,8 @@ function updateOutro(dt) {
 function changeLane(d) {
   if (state !== 'playing' || portal || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
   const air9 = mode === 'plane';
-  const n = Math.max(air9 ? 1 : laneMinCar(), Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
+  const jet = air9 && jetOn();
+  const n = Math.max(air9 ? (jet ? 0 : 1) : laneMinCar(), Math.min(air9 ? (jet ? 8 : 7) : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
   if (n !== lane) {
     if (boss && boss.stage === 'fight') { boss.drift = { t: 0, dir: Math.sign(n - lane) }; skidSound(); }   // curva no chefão: carro de lado + fumaça + som de drift
     lane = n; sfx.lane();
@@ -1689,7 +1700,7 @@ function update(dt) {
     }
   } else {
     speed = Math.max(1.2, Math.min(speed, Math.sqrt(2 * 10 * Math.max(rem, 0))));
-    if (rem < 0.5) { speed = 0; if (LV.plane) startOutro(); else win(); }
+    if (rem < 0.5) { speed = 0; if (LV.plane && !curWorld) startOutro(); else win(); }
   }
   cz -= speed * dt;
 
@@ -1716,7 +1727,7 @@ function update(dt) {
   else if (LV.plane) P.y = finishing ? ALT * Math.max(0, Math.min(1, rem / LAND)) : ALT;
   if (!state || state !== 'playing') return;
   if (eng) eng.update(speed);
-  if (invuln > 0) { invuln -= dt; (plane ? planeModel : LV.gecko ? geckoModel : lz ? lzModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
+  if (invuln > 0) { invuln -= dt; (plane ? (jetOn() ? jetModel : planeModel) : LV.gecko ? geckoModel : lz ? lzModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
   gun.visible = !!LV.enemy && mode === 'car';
   const air = plane && P.y > 6;
   streaks.visible = air;
@@ -1754,7 +1765,7 @@ function update(dt) {
       nextFork = zE - rnd(...LV.mirage.gap);
     }
   }
-  if (!LV.night) {
+  if (!LV.night || LV.scenery) {
     if (nextScene > cz + 40) nextScene = cz + 40;
     while (nextScene > cz - 180) spawnScenery();
     for (let i = scenery.length - 1; i >= 0; i--) if (scenery[i].z > cz + 30) { scene.remove(scenery[i].mesh); scenery.splice(i, 1); }
@@ -1766,7 +1777,7 @@ function update(dt) {
     o.z += o.vz * dt;
     if (o.behavior === 'switch' && !o.switched && cz - o.z < 75) {
       o.switched = true;
-      const opts = [o.lane - 1, o.lane + 1].filter((l) => l >= 0 && l < o.arr.length && (o.arr !== LANES9 || Math.abs(l - o.safe) > 2));
+      const opts = [o.lane - 1, o.lane + 1].filter((l) => l >= 0 && l < o.arr.length && (o.arr !== LANES9 || Math.abs(l - o.safe) > (o.safeW ?? 2)));
       if (opts.length) { o.lane = pick(opts); o.tx = o.arr[o.lane]; }
     }
     if (o.x !== o.tx) o.x += Math.sign(o.tx - o.x) * Math.min(Math.abs(o.tx - o.x), 4.5 * dt);
@@ -1775,7 +1786,7 @@ function update(dt) {
     if (o.z > cz + 15) { scene.remove(o.mesh); obstacles.splice(i, 1); continue; }
     if (!pu && invuln <= 0 && (!finishing || rem > 40)) {
       const h = HIT[o.kind];
-      if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && ((LV.gecko || lz) ? P.y < (h.hh || 2) * 0.8 : Math.abs(o.y - P.y) < 5)) return explode(P.x, P.y, cz);
+      if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? planeHW() : h.hw + 0.7) && ((LV.gecko || lz) ? P.y < (h.hh || 2) * 0.8 : Math.abs(o.y - P.y) < 5)) return explode(P.x, P.y, cz);
     }
   }
 
@@ -1804,7 +1815,7 @@ function update(dt) {
     missile.mesh.position.z = missile.z;
     missile.mesh.rotation.z += 6 * dt;
     if (!missile.passed && Math.abs(missile.z - cz) < 14) { missile.passed = true; sfx.whoosh(); }
-    if (!pu && invuln <= 0 && Math.abs(missile.z - cz) < 2.5 && Math.abs(missile.x - P.x) < (plane ? 4.4 : 1.7) && Math.abs(missile.y - P.y) < 4) return explode(P.x, P.y, cz);
+    if (!pu && invuln <= 0 && Math.abs(missile.z - cz) < 2.5 && Math.abs(missile.x - P.x) < (plane ? planeHW() + 0.4 : 1.7) && Math.abs(missile.y - P.y) < 4) return explode(P.x, P.y, cz);
     if (missile && missile.z > cz + 25) { scene.remove(missile.mesh); missile = null; }
   }
 
@@ -1863,7 +1874,7 @@ function update(dt) {
       if (p.z > cz + 12) { scene.remove(e.mesh); enemies.splice(i, 1); }
     }
   }
-  if (LV.plane) updateWaterCrocs(dt);
+  if (LV.plane && !curWorld) updateWaterCrocs(dt);
   updateParticles(dt);
 
   // ---- HUD ----
