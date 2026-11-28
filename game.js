@@ -730,7 +730,7 @@ function start(lv = 1, opts = {}) {
   if (!curWorld && lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃO! Pouse e chegue em casa...', 5000);
   camSnap = true;
   engineForMode();
-  setMusic(music);
+  setMusic(curWorld && curWorld.music ? worldMusic(curWorld) : music);   // mundo secreto pode ter música própria (desert_world.js: music)
   hud.bar.style.background = '';
   if (lv === 5 && opts.retry && bossReached) {      // morreu no chefão: volta direto para a luta (sem repetir a cena)
     boss = newBoss();
@@ -1900,6 +1900,11 @@ function timeReset() {                               // morreu / acabou a luta: 
   setTimeLook(0);
 }
 
+const worldMusics = {};
+function worldMusic(w) {                              // cria a música do mundo na primeira vez (arquivo opcional: se não existir, fica sem música)
+  if (!worldMusics[w.id]) { const a = new Audio(w.music); a.loop = true; a.volume = w.musicVolume ?? 0.55; worldMusics[w.id] = a; }
+  return worldMusics[w.id];
+}
 function setMusic(t) {
   if (curMusic && curMusic !== t) curMusic.pause();
   curMusic = t;
