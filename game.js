@@ -669,17 +669,19 @@ function clearWorld() {
   missile = null; warn = null; flash = null; puItem = null; deadShown = false;
   if (crocModel) crocModel.visible = false;
   waterCrocs.forEach((c) => scene.remove(c.mesh)); waterCrocs = [];
+  craters.forEach((c) => scene.remove(c.mesh)); craters = [];
 }
 
 function setModel() {
   carModel.visible = mode === 'car' && !(pu && pu.liz);
+  if (geckoModel) geckoModel.visible = !!(pu && pu.gecko);
   planeModel.visible = mode === 'plane';
   boatModel.visible = mode === 'boat';
-  if (lizardModel) lizardModel.visible = !!(pu && pu.liz);
+  if (lizardModel) lizardModel.visible = !!(pu && pu.liz && !pu.gecko);
 }
 
 function start(lv = 1, opts = {}) {
-  curWorld = opts.world || (opts.retry ? curWorld : null);   // mundo secreto (desert_world.js) ou null = jogo normal
+  curWorld = opts.world || ((opts.retry || opts.keepWorld) ? curWorld : null);   // mundo secreto (desert_world.js) ou null = jogo normal
   if (!(lv === 5 && opts.retry)) bossReached = false;
   level = lv; LV = (curWorld ? curWorld.levels : LEVELS)[lv];
   FINISH = LV.finish; STOP_Z = -(FINISH + 16); LAND = LV.plane ? 140 : 95;
@@ -702,6 +704,7 @@ function start(lv = 1, opts = {}) {
   carObj.visible = true;
   carObj.position.set(0, LV.bossIntro ? ALT : 0, cz);
   carObj.rotation.set(0, 0, 0);
+  if (LV.gecko) makeGecko();
   setModel();
   secret = (lv === 1 && !curWorld && Math.random() < SECRET_CHANCE) ? makeSecret() : null;
   houseObj = templates.house.clone(true);
@@ -719,6 +722,7 @@ function start(lv = 1, opts = {}) {
   hud.warn.classList.add('hidden');
   hud.hint.classList.add('hidden');
   hud.ammo.classList.add('hidden');
+  if (LV.gecko) { hud.ammo.textContent = 'ESPAÇO: PULAR · SEGURE = MAIS ALTO'; hud.ammo.classList.remove('empty', 'hidden'); }
   if (curWorld && LV.intro) say(LV.intro, 4500);
   if (lv === 2) say('FASE 2: ESPAÇO para atirar nos alunos!', 6000);
   if (lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. Não deixe o jacaré te alcançar!', 7000);
@@ -1043,6 +1047,7 @@ function revive() {
   if (missile) { scene.remove(missile.mesh); missile = null; }
   warn = null; hud.warn.classList.add('hidden');
   carObj.visible = true;
+  if (LV.gecko) { makeGecko(); hud.ammo.classList.remove('hidden'); }
   setModel();
   speed = CRUISE; invuln = REVIVE_INVULN; adT = rnd(20, 35);
   state = 'playing';
@@ -1061,7 +1066,7 @@ function win() {
   state = 'won';
   stopEngine();
   sfx.win();
-  setTimeout(() => Game.onEnd && Game.onEnd('win', LV.final ? 4 : level), 900);   // final: tela de vitória
+  setTimeout(() => Game.onEnd && Game.onEnd('win', LV.final ? 4 : level, undefined, curWorld ? { text: LV.winText, label: LV.nextLabel } : null), 900);   // final: tela de vitória
 }
 
 /* ================= FINAL DA FASE 3 ================= */
@@ -1332,7 +1337,7 @@ function update(dt) {
   else if (LV.plane) P.y = finishing ? ALT * Math.max(0, Math.min(1, rem / LAND)) : ALT;
   if (!state || state !== 'playing') return;
   if (eng) eng.update(speed);
-  if (invuln > 0) { invuln -= dt; (plane ? planeModel : pu && pu.liz ? lizardModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
+  if (invuln > 0) { invuln -= dt; (plane ? planeModel : pu && pu.liz ? (pu.gecko ? geckoModel : lizardModel) : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
   gun.visible = level === 2 && mode === 'car';
   const air = plane && P.y > 6;
   streaks.visible = air;
@@ -1341,11 +1346,19 @@ function update(dt) {
     m.scale.z = 1 + speed * 0.04;
   });
 
+  if (craters.length) {                                          // deserto fase 2: cair na cratera = fim
+    for (let i = craters.length - 1; i >= 0; i--) {
+      const c = craters[i];
+      if (c.z > cz + 30) { scene.remove(c.mesh); craters.splice(i, 1); continue; }
+      const dx = P.x / (c.rx * 0.95), dz = (c.z - cz) / (c.rz * 0.92);
+      if (dx * dx + dz * dz < 1 && P.y < 0.4 && invuln <= 0 && (!finishing || rem > 40)) return explode(P.x, P.y, cz);
+    }
+  }
   if (secret && updateSecret(P)) return;
   // ---- spawns ----
   if ((!pu || pu.liz) && !intro && !finishing && rem > LAND + 45) {
     if (cz - 175 < nextObs - 80) nextObs = cz - 175;      // ressincroniza (ex.: depois do voo) para não empilhar obstáculos
-    while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
+    while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (LV.gecko) { nextObs -= spawnCrater(); continue; } else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
     if (nextObs > cz - 175) nextObs = cz - 175 - rnd(...LV.obsGap);
   }
   if (!LV.night) {
@@ -3168,23 +3181,30 @@ function startLizard() {
   say('LAGARTO! ESPAÇO para pular alto. Caindo em cima das coisas, elas explodem!', 4500);
 }
 function lizJump() {
-  if (state !== 'playing' || carObj.position.y > 0.05) return;
-  pu.vy = curWorld.powerup.jumpV;
-  tone(380, 0.18, 'triangle', 0.12, 900);
+  if (state !== 'playing') return;
+  if (carObj.position.y > 0.05 || pu.vy > 0) { pu.buf = 0.12; return; }     // apertou um pouco antes de pousar: pula assim que tocar o chão
+  pu.vy = pu.gecko ? LV.gecko.jumpV : curWorld.powerup.jumpV;
+  pu.holdT = 0;
+  tone(pu.gecko ? 520 : 380, 0.18, 'triangle', 0.12, 900);
 }
 function updateLizard(dt) {
-  const L = curWorld.powerup, P = carObj.position;
+  const L = curWorld.powerup, G = pu.gecko ? LV.gecko : null, P = carObj.position;
   pu.t += dt;
   pu.prevY = P.y;
+  if (pu.buf > 0) pu.buf -= dt;
   if (P.y > 0 || pu.vy > 0) {
-    pu.vy -= L.gravity * dt;
+    let g = G ? G.gravity : L.gravity;
+    if (G && pu.vy > 0 && keys[' '] && pu.holdT < G.maxHold) { g = G.gravityHold; pu.holdT += dt; }   // segurando ESPAÇO: sobe mais
+    pu.vy -= g * dt;
     P.y += pu.vy * dt;
     if (P.y <= 0) {
       if (pu.vy < -8) { burst(P.x, 0.3, cz, [0xe9d08a, 0xf1dca8, 0xffffff], 12, 14); noise(0.15, 0.2, 1200); shake = Math.max(shake, 0.2); }
       P.y = 0; pu.vy = 0;
+      if (pu.buf > 0) { pu.buf = 0; lizJump(); }
     }
   }
   carObj.rotation.x = Math.max(-0.4, Math.min(0.4, pu.vy * 0.01));
+  if (G) return;                                                  // lagartixa: dura a fase inteira
   hud.ammo.textContent = `LAGARTO: ESPAÇO pula · ${Math.max(0, Math.ceil(L.duration - pu.t))}s`;
   hud.ammo.classList.remove('empty');
   if (pu.t > L.duration - L.blink) lizardModel.visible = Math.floor(pu.t * 8) % 2 === 0;   // pisca no fim, como o avião
@@ -3196,6 +3216,44 @@ function endLizard() {
   setModel();
   nextPU = rnd(40, 70); invuln = 1.5;
   hud.ammo.classList.add('hidden');
+}
+
+/* ================= DESERTO FASE 2: LAGARTIXA + CRATERAS ================= */
+// Configurado em desert_world.js -> levels[2] (gecko, craters). Segurar ESPAÇO = pulo mais alto/longo.
+let geckoModel = null, craters = [], craterMats = null;
+const CRATER_GEO = new THREE.CircleGeometry(1, 40);
+function makeGecko() {
+  const G = LV.gecko;
+  if (!geckoModel) {
+    geckoModel = templates.lizard.clone(true);
+    geckoModel.traverse((m) => {
+      if (!m.isMesh) return;
+      const cl = (q) => { const c = q.clone(); c.map = null; c.color.setHex(G.color); return c; };
+      m.material = Array.isArray(m.material) ? m.material.map(cl) : cl(m.material);
+    });
+    carObj.add(geckoModel);
+  }
+  geckoModel.scale.setScalar(G.scale);
+  pu = { liz: true, gecko: true, t: 0, vy: 0, prevY: 0, holdT: 0, buf: 0 };
+  carObj.position.y = 0; carObj.rotation.x = 0;
+}
+function spawnCrater() {                                  // devolve o espaço até a próxima
+  const C = LV.craters, big = Math.random() < C.pLarge;
+  const rz = big ? rnd(...C.large) : rnd(...C.small), rx = big ? 9 : 7.5;
+  const z = cz - 175 - rz, gap = rnd(...C.gap);
+  if (z - rz < STOP_Z + 130) return 30;                   // nada perto da chegada
+  if (!craterMats) craterMats = [[1.14, 0xa8803f, 0], [1.0, 0x4a3319, 0.004], [0.8, 0x24170b, 0.008], [0.5, 0x0e0805, 0.012]].map(([k, col, y]) => ({
+    k, y, mat: new THREE.MeshBasicMaterial({ color: col, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }) }));
+  const g = new THREE.Group();
+  g.position.set(0, 0.06, z);
+  craterMats.forEach(({ k, y, mat }) => {
+    const m = new THREE.Mesh(CRATER_GEO, mat);
+    m.rotation.x = -Math.PI / 2; m.scale.set(rx * k, rz * k, 1); m.position.y = y; m.renderOrder = 2;
+    g.add(m);
+  });
+  scene.add(g);
+  craters.push({ z, rx, rz, mesh: g });
+  return rz * 2 + gap;
 }
 
 /* ================= LOOP ================= */
