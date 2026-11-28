@@ -116,7 +116,7 @@ Game.onEnd = (result, lv, canRevive) => {
     victoryTimer = setTimeout(goAgain, 8000);
   } else if (result === 'win') {
     $('win-sub').textContent = (Game.inSecret() ? {
-      1: 'O deserto não acabou... os alunos vieram atrás de você, e o chão está cheio de buracos.',
+      1: 'O deserto não acabou... o chão começou a rachar, e agora você vai ter que correr como uma lagartixa e pular as fendas.',
     } : {
       1: 'Mas eles ainda estão na sua cola... e agora os alunos vêm atrás de você.',
       2: 'A estrada acabou no rio. Hora de pegar o barco... mas tem algo nadando atrás de você.',
