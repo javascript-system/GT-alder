@@ -32,8 +32,27 @@ export const DesertWorld = {
       fog: 0xf1dca8,           // névoa/horizonte quente
       groundCol: 0xc9a85a,     // luz rebatida do chão
       sunCol: 0xfff0c8,        // sol mais quente
-      final: true,             // ao chegar: tela normal de zerar o jogo (depois isto vira "próxima fase")
+      winText: 'O deserto continua... mas o chão começa a rachar. Só uma lagartixa passa por aqui.',
+      nextLabel: 'Fase 2 (Deserto)',
       intro: 'MUNDO SECRETO: O DESERTO!',
+    },
+    // fase 2: você é uma lagartixa bege a fase inteira. Mais rápida; ESPAÇO pula e, quanto mais segura, mais alto/longe.
+    // Sem obstáculos na pista: só crateras (pequenas e grandes) que ocupam a estrada inteira.
+    2: {
+      finish: 3000, cruise: 34, min: 16, max: 52, obsGap: [60, 100], missile: [9999, 9999], enemy: null,
+      sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
+      gecko: {
+        color: 0xd9c08a, scale: 0.8,         // bege
+        jumpV: 15, gravity: 40,              // toque rápido: ~2,8 m de altura, ~25 m de alcance a 34 m/s
+        gravityHold: 13, maxHold: 0.55,      // segurando: até ~7 m de altura, ~45 m de alcance
+      },
+      craters: {
+        small: [3.5, 5], large: [13, 17],    // raio no sentido da pista (pequena ~7-10 m, grande ~26-34 m)
+        pLarge: 0.4,                         // chance de ser grande
+        gap: [34, 60],                       // chão firme entre uma e outra
+      },
+      final: true,                           // ao chegar: tela normal de zerar o jogo
+      intro: 'FASE 2 DO DESERTO: você é uma lagartixa! Segure ESPAÇO para pular mais alto.',
     },
   },
 
