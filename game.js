@@ -196,7 +196,8 @@ function loadAssets(onProgress = () => {}) {
     headlight = new THREE.PointLight(0xbfd4ff, 300, 70);
     headlight.position.set(0, 3, -8);
     geckoModel = templates.lizard.clone(true); geckoModel.visible = false;
-    carObj.add(carModel, planeModel, boatModel, geckoModel, gun = buildGun(), headlight);
+    lzModel = templates.lizard.clone(true); lzModel.visible = false; greenify(lzModel);   // power-up do deserto: lagartixa VERDE
+    carObj.add(carModel, planeModel, boatModel, geckoModel, lzModel, gun = buildGun(), headlight);
     scene.add(carObj);
 
     crocL = Math.max(1, new THREE.Box3().setFromObject(templates.crocodile).getSize(new THREE.Vector3()).z);
@@ -586,7 +587,7 @@ function stopEngine() {
   eng.nodes.forEach((n) => { try { n.stop && n.stop(); } catch (e) {} try { n.disconnect(); } catch (e) {} });
   eng = null;
 }
-const engineForMode = () => setEngine(mode === 'plane' ? 'turbine' : LV.gecko ? null : 'car');   // lagartixa não tem motor
+const engineForMode = () => setEngine(mode === 'plane' ? 'turbine' : (LV.gecko || lz) ? null : 'car');   // lagartixa não tem motor
 
 /* ================= OBJETOS AUXILIARES ================= */
 function buildGun() {
@@ -646,6 +647,17 @@ let nextObs, nextScene, nextMissile, warn, missile, houseObj, beepT, flash;
 // deserto fase 2: lagartixa que pula + fendas que rasgam a pista e o chão inteiros (LV.gecko / LV.rifts em desert_world.js)
 const GK_G = 38, GK_V0 = 9.5, GK_HOLD = 0.5, GK_HOLD_G = 0.15;          // gravidade, impulso do pulo baixo, tempo máximo que segurar ESPAÇO ainda "estica" o pulo
 let rifts = [], nextRift = -170, gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }, geckoModel, fallAnim = null;
+// power-up do deserto: lagartixa verde (mesmo pulo da fase 2, mas SEM segurar ESPAÇO para pular mais alto)
+const LZ_TIME = 10, LZ_GREEN = 0x3fae45;
+let lz = null, lzModel = null;
+function greenify(obj) {
+  obj.traverse((m) => {
+    if (!m.isMesh) return;
+    const mats = [].concat(m.material).map((mt) => { const n = mt.clone(); n.map = null; n.color.setHex(LZ_GREEN); n.needsUpdate = true; return n; });
+    m.material = mats.length === 1 ? mats[0] : mats;
+  });
+  return obj;
+}
 let revived = false, invuln = 0, pu = null, puItem = null, nextPU = 30, coins = 0, coinT = 0, safe9 = 4, camSnap = true, camOff = 9.5;
 const keys = {};
 let intro = null, outro = null, parkedUno = null;   // fase 3: decolagem inicial / cena final (pouso -> Fiat Uno -> casa)
@@ -676,7 +688,8 @@ function clearWorld() {
 }
 
 function setModel() {
-  carModel.visible = mode === 'car' && !LV.gecko;
+  carModel.visible = mode === 'car' && !LV.gecko && !lz;
+  if (lzModel) lzModel.visible = mode === 'car' && !!lz;
   if (geckoModel) geckoModel.visible = mode === 'car' && !!LV.gecko;
   planeModel.visible = mode === 'plane';
   boatModel.visible = mode === 'boat';
@@ -691,7 +704,7 @@ function start(lv = 1, opts = {}) {
   Object.keys(keys).forEach((k) => (keys[k] = false));
   fixMaterials();
   clearAll();
-  state = 'playing'; pu = null; coins = 0; invuln = 0; revived = false;
+  state = 'playing'; pu = null; lz = null; coins = 0; invuln = 0; revived = false;
   speed = CRUISE; cz = 0; finishing = false; endTimer = 0; beepT = 0; deadT = 0;
   if (LV.bossIntro) cz = STOP_Z + LAND + 25;       // fase 5: já começa chegando para o pouso
   nextObs = -120; nextRift = -170; gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
@@ -882,14 +895,14 @@ function fallDeath(P) {                             // caiu na fenda: a lagartix
 
 /* ---- lagartixa: modelo objects/lizard pintado de bege (desert_world.js). Segure ESPAÇO para pular mais alto ---- */
 function updateGecko(dt, P) {
-  const want = !!keys[' '];
+  const want = !!keys[' '], gm = lz ? lzModel : geckoModel;
   if (gk.grounded) {
     P.y = 0;
     if (want && !gk.held && !finishing) { gk.vy = GK_V0; gk.grounded = false; gk.t = 0; tone(380, 0.16, 'sine', 0.1, 760); }   // toque rápido = pulo baixo
   }
   if (!gk.grounded) {
     gk.t += dt;
-    const hold = want && gk.vy > 0 && gk.t < GK_HOLD;               // segurando: a gravidade pesa menos enquanto sobe = pulo mais alto e mais longo
+    const hold = !lz && want && gk.vy > 0 && gk.t < GK_HOLD;               // segurando: a gravidade pesa menos enquanto sobe = pulo mais alto e mais longo
     gk.vy -= GK_G * (hold ? GK_HOLD_G : 1) * dt;
     P.y += gk.vy * dt;
     if (P.y <= 0 && gk.vy <= 0) { P.y = 0; gk.vy = 0; gk.grounded = true; gk.t = 0; }
@@ -897,7 +910,7 @@ function updateGecko(dt, P) {
   gk.held = want;
   carObj.rotation.x = gk.grounded ? 0 : Math.max(-0.45, Math.min(0.45, gk.vy * 0.03));
   gk.gt += dt * (6 + speed * 0.35);
-  geckoModel.rotation.y = gk.grounded ? Math.sin(gk.gt) * 0.12 : 0;     // balança de um lado para o outro ao correr
+  gm.rotation.y = gk.grounded ? Math.sin(gk.gt) * 0.12 : 0;     // balança de um lado para o outro ao correr
 }
 
 function spawnRow9() {                             // céu (fase 3): sempre existe uma janela de 5 filas livres (dá folga de 1 fila)
@@ -1054,8 +1067,8 @@ function updateBullets(dt) {
 /* ================= POWER-UP DO AVIÃO ================= */
 function spawnPUItem() {
   const g = new THREE.Group(), inner = new THREE.Group();
-  const p = templates.plane.clone(true);
-  p.scale.setScalar(0.24);
+  const p = curWorld ? greenify(templates.lizard.clone(true)) : templates.plane.clone(true);   // deserto: lagartixa verde
+  p.scale.setScalar(curWorld ? 0.7 : 0.24);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.08, 8, 28), new THREE.MeshBasicMaterial({ color: 0xffdd33 }));
   ring.rotation.x = Math.PI / 2;
   inner.add(p, ring);
@@ -1077,6 +1090,24 @@ function startPU() {
   warn = null; hud.warn.classList.add('hidden');
   sfx.power();
   say('AVIÃO! Ninguém te segura!', 4000);
+}
+
+function startLZ() {
+  lz = { t: 0 };
+  gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 };
+  setModel();
+  engineForMode();
+  sfx.power();
+  say('LAGARTIXA VERDE! ESPAÇO pula (cacto é alto demais)', 4000);
+}
+
+function endLZ() {
+  lz = null;
+  carObj.position.y = 0; carObj.rotation.x = 0;
+  setModel();
+  engineForMode();
+  nextPU = rnd(40, 70);
+  invuln = 1.5;
 }
 
 function endPU() {
@@ -1438,7 +1469,12 @@ function update(dt) {
   const tx = centered ? 0 : (plane ? arr[lane] : laneX(lane));
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
   P.z = cz;
-  if (LV.gecko && mode === 'car' && !pu) updateGecko(dt, P);
+  if ((LV.gecko || lz) && mode === 'car' && !pu) updateGecko(dt, P);
+  if (lz) {
+    lz.t += dt;
+    if (lz.t >= LZ_TIME) endLZ();
+    else if (lz.t > LZ_TIME - 2) lzModel.visible = Math.floor(lz.t * 8) % 2 === 0;   // pisca antes de voltar a ser carro
+  }
   carObj.rotation.z = (P.x - tx) * (plane ? 0.06 : 0.05);
   if (pu) updatePU(dt);
   else if (intro) {                                  // decolagem
@@ -1449,7 +1485,7 @@ function update(dt) {
   else if (LV.plane) P.y = finishing ? ALT * Math.max(0, Math.min(1, rem / LAND)) : ALT;
   if (!state || state !== 'playing') return;
   if (eng) eng.update(speed);
-  if (invuln > 0) { invuln -= dt; (plane ? planeModel : LV.gecko ? geckoModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
+  if (invuln > 0) { invuln -= dt; (plane ? planeModel : LV.gecko ? geckoModel : lz ? lzModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
   gun.visible = !!LV.enemy && mode === 'car';
   const air = plane && P.y > 6;
   streaks.visible = air;
@@ -1497,7 +1533,7 @@ function update(dt) {
     if (o.z > cz + 15) { scene.remove(o.mesh); obstacles.splice(i, 1); continue; }
     if (!pu && invuln <= 0 && (!finishing || rem > 40)) {
       const h = HIT[o.kind];
-      if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && (LV.gecko ? P.y < (h.hh || 2) * 0.8 : Math.abs(o.y - P.y) < 5)) return explode(P.x, P.y, cz);
+      if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && ((LV.gecko || lz) ? P.y < (h.hh || 2) * 0.8 : Math.abs(o.y - P.y) < 5)) return explode(P.x, P.y, cz);
     }
   }
 
@@ -1525,12 +1561,12 @@ function update(dt) {
   }
 
   // ---- power-up (item no chão) ----
-  if (!pu && mode === 'car' && !LV.plane && !LV.gecko && !finishing && rem > 700 && !puItem && !warn && !missile && !secretBusy() && (nextPU -= dt) <= 0) spawnPUItem();
+  if (!pu && mode === 'car' && !LV.plane && !LV.gecko && !lz && !finishing && rem > 700 && !puItem && !warn && !missile && !secretBusy() && (nextPU -= dt) <= 0) spawnPUItem();
   if (puItem) {
     puItem.t += dt;
     puItem.inner.rotation.y += 2.5 * dt;
     puItem.inner.position.y = 1.9 + Math.sin(puItem.t * 3) * 0.3;
-    if (Math.abs(puItem.mesh.position.z - cz) < 2.6 && Math.abs(puItem.x - P.x) < 2.4) { scene.remove(puItem.mesh); puItem = null; startPU(); }
+    if (Math.abs(puItem.mesh.position.z - cz) < 2.6 && Math.abs(puItem.x - P.x) < 2.4) { scene.remove(puItem.mesh); puItem = null; if (curWorld) startLZ(); else startPU(); }
     else if (puItem.mesh.position.z > cz + 15) { scene.remove(puItem.mesh); puItem = null; nextPU = rnd(25, 45); }
   }
 
@@ -3326,7 +3362,7 @@ function loop() {
   if (carObj) {
     const P = carObj.position, plane = mode === 'plane', boat = mode === 'boat';
     const k = 1 - Math.exp(-7 * dt);
-    let ty = (LV.gecko ? Math.max(0, P.y) * 0.5 : P.y) + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
+    let ty = ((LV.gecko || lz) ? Math.max(0, P.y) * 0.5 : P.y) + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
     if (uw) { ty = -5.5; tOff = 12; }
     if (boss && boss.air) { ty = P.y + 5.5; tOff = 15; }
     const hd = portal ? carObj.rotation.y : 0, sn = Math.sin(hd), cs = Math.cos(hd);   // cena da curva: câmera atrás do carro, na direção dele
@@ -3353,4 +3389,13 @@ function loop() {
 }
 loop();
 
-export const Game = { onEnd: null, onAd: null, onKeypad: null, onWorldMenu: null, inSecret: () => !!curWorld, loadAssets, start, resume, revive };
+function stop() {                               // Ctrl+E: sai da partida (ui.js mostra o menu principal)
+  state = 'idle';
+  stopEngine();
+  setMusic(null);
+  clearAll();
+  setFade('#000', 0, 0);
+  hud.warn.classList.add('hidden'); hud.hint.classList.add('hidden'); hud.ammo.classList.add('hidden');
+}
+
+export const Game = { stop, onEnd: null, onAd: null, onKeypad: null, onWorldMenu: null, inSecret: () => !!curWorld, loadAssets, start, resume, revive };
