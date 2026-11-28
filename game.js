@@ -647,6 +647,7 @@ let nextObs, nextScene, nextMissile, warn, missile, houseObj, beepT, flash;
 // deserto fase 2: lagartixa que pula + fendas que rasgam a pista e o chão inteiros (LV.gecko / LV.rifts em desert_world.js)
 const GK_G = 38, GK_V0 = 9.5, GK_HOLD = 0.5, GK_HOLD_G = 0.15;          // gravidade, impulso do pulo baixo, tempo máximo que segurar ESPAÇO ainda "estica" o pulo
 let rifts = [], nextRift = -170, gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }, geckoModel, fallAnim = null;
+let forks = [], nextFork = -230;   // deserto fase 3: bifurcações com miragem (LV.mirage em desert_world.js)
 // power-up do deserto: lagartixa verde (mesmo pulo da fase 2, mas SEM segurar ESPAÇO para pular mais alto)
 const LZ_TIME = 10, LZ_GREEN = 0x3fae45;
 let lz = null, lzModel = null;
@@ -674,6 +675,7 @@ function say(t, ms = 4000) {
 function clearWorld() {
   [...obstacles, ...scenery, ...enemies, ...bullets, ...coinsArr, ...particles].forEach((o) => scene.remove(o.mesh));
   rifts.forEach(dropRift); rifts = []; syncRifts(); fallAnim = null;
+  forks.forEach(dropFork); forks = []; syncPits();
   [...deadSprites].forEach((m) => scene.remove(m));
   deadFires.forEach((f) => scene.remove(f));
   if (missile) scene.remove(missile.mesh);
@@ -707,7 +709,7 @@ function start(lv = 1, opts = {}) {
   state = 'playing'; pu = null; lz = null; coins = 0; invuln = 0; revived = false;
   speed = CRUISE; cz = 0; finishing = false; endTimer = 0; beepT = 0; deadT = 0;
   if (LV.bossIntro) cz = STOP_Z + LAND + 25;       // fase 5: já começa chegando para o pouso
-  nextObs = -120; nextRift = -170; gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
+  nextObs = -120; nextRift = -170; nextFork = -230; gk = { vy: 0, grounded: true, held: false, t: 0, gt: 0 }; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
   adT = rnd(12, 25); nextEnemy = 3; gunCd = 0; gunFlash = 0; ammo = MAG; reloading = false; nextPU = rnd(18, 35); safe9 = 4; coinT = 0;
   mode = LV.plane ? 'plane' : LV.boat ? 'boat' : 'car';
   lane = LV.plane ? 4 : 1;
@@ -736,7 +738,7 @@ function start(lv = 1, opts = {}) {
   hud.warn.classList.add('hidden');
   hud.hint.classList.add('hidden');
   hud.ammo.classList.add('hidden');
-  if (curWorld && LV.intro) say(LV.intro, 4500);
+  if (curWorld && LV.intro) say(LV.intro, LV.introMs || 4500);
   if (!curWorld && lv === 2) say('FASE 2: ESPAÇO para atirar nos alunos!', 6000);
   if (!curWorld && lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. Não deixe o jacaré te alcançar!', 7000);
   if (!curWorld && lv === 4) say('FASE 4: decolando! De noite, você é o avião. Ocupa 3 filas, desvie!', 6000);
@@ -807,17 +809,22 @@ function spawnObstacle() {                         // estrada (fases 1 e 2)
 /* ---- fendas (deserto fase 2): o chão E a pista somem (descarte no shader) e embaixo há um abismo escuro ---- */
 const riftU = { value: Array.from({ length: 6 }, () => new THREE.Vector2(-1e9, 1e9)) };   // [zPerto, zLonge] de cada fenda (z maior = mais perto da câmera)
 function syncRifts() { riftU.value.forEach((v, i) => { const r = rifts[i]; if (r) v.set(r.zA, r.zB); else v.set(-1e9, 1e9); }); }
-const riftNear = (z, m) => rifts.some((r) => z < r.zA + m && z > r.zB - m);
+const riftNear = (z, m) => rifts.some((r) => z < r.zA + m && z > r.zB - m) || forks.some((f) => z < f.zA + m && z > f.zB - m);
 const riftAt = (z, m = 0.8) => rifts.some((r) => z < r.zA - m && z > r.zB + m);      // dentro do buraco (com folga nas bordas)
 function patchRift(sh) {                            // chão e pista: fragmentos dentro de uma fenda são descartados (borda irregular)
   sh.uniforms.uRifts = riftU;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWp;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWp = (modelMatrix * vec4(position, 1.0)).xz;');
-  sh.fragmentShader = 'uniform vec2 uRifts[6];\nvarying vec2 vWp;\n' + sh.fragmentShader.replace('void main() {',
+  sh.uniforms.uPits = pitU;
+  sh.fragmentShader = 'uniform vec2 uRifts[6];\nuniform vec4 uPits[8];\nvarying vec2 vWp;\n' + sh.fragmentShader.replace('void main() {',
     'void main() {\n  for (int i = 0; i < 6; i++) {\n' +
     '    float ja = sin(vWp.x * 0.37 + uRifts[i].x * 0.71) * 0.45 + sin(vWp.x * 1.13 + uRifts[i].x) * 0.2;\n' +
     '    float jb = sin(vWp.x * 0.29 + uRifts[i].y * 0.53 + 1.0) * 0.45 + sin(vWp.x * 0.97 + uRifts[i].y * 1.7) * 0.2;\n' +
-    '    if (vWp.y < uRifts[i].x + ja && vWp.y > uRifts[i].y + jb) discard;\n  }');
+    '    if (vWp.y < uRifts[i].x + ja && vWp.y > uRifts[i].y + jb) discard;\n  }\n' +
+    '  for (int j = 0; j < 8; j++) {\n' +
+    '    float pa = sin(vWp.x * 0.37 + uPits[j].z * 0.71) * 0.45 + sin(vWp.x * 1.13 + uPits[j].z) * 0.2;\n' +
+    '    float pb = sin(vWp.x * 0.29 + uPits[j].w * 0.53 + 1.0) * 0.45 + sin(vWp.x * 0.97 + uPits[j].w * 1.7) * 0.2;\n' +
+    '    if (vWp.x > uPits[j].x && vWp.x < uPits[j].y && vWp.y < uPits[j].z + pa && vWp.y > uPits[j].w + pb) discard;\n  }');
 }
 
 let riftKit = null;
@@ -880,8 +887,114 @@ function dropRift(r) {
   r.mesh.traverse((m) => { if (m.geometry && m.geometry !== riftKit.chunk) m.geometry.dispose(); });
 }
 
+/* ---- miragens (deserto fase 3, LV.mirage) ----
+   Bifurcação = trecho de 12-19 m com 2 ou 3 vias (faixas). Só UMA via tem chão de verdade; as outras são buracos iguais aos da fase 2.
+   O que aparece na tela nem sempre é a verdade: miragem = buraco desenhado onde tem chão, ou chão desenhado onde tem buraco.
+   Dicas: a miragem PISCA a verdade, e quando um aluno voa por cima de uma via a sombra dele mostra o chão de verdade dessa via. ---- */
+const pitU = { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, -1, 0, 0)) };   // [xMin, xMax, zPerto, zLonge] dos buracos que APARECEM agora (xMin > xMax = vazio)
+const FK_W = 1.7;                                    // meia largura de uma via (= meia faixa)
+let pitMat = null;
+const getPitMat = () => pitMat || (pitMat = (() => {   // mesma terra da fenda, com textura em escala para vias estreitas
+  const t = getRiftKit().wallMat.map.clone(); t.needsUpdate = true; t.repeat.set(2, 1);
+  return new THREE.MeshLambertMaterial({ map: t, vertexColors: true, side: THREE.DoubleSide });
+})());
+function pitChasm(x0, x1, zA, zB) {                    // paredões + fundo escuro de um buraco de uma via
+  const k = getRiftKit(), g = new THREE.Group(), D = 20, w = x1 - x0, cx = (x0 + x1) / 2, zc = (zA + zB) / 2, len = zA - zB + 2.8;
+  const wall = (W) => {
+    const geo = new THREE.PlaneGeometry(W, D, 1, 10), p = geo.attributes.position, col = [];
+    for (let i = 0; i < p.count; i++) { const sh = Math.pow(1 - (D / 2 - p.getY(i)) / D, 2.4); col.push(sh, sh * 0.9, sh * 0.8); }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    return new THREE.Mesh(geo, getPitMat());
+  };
+  const far = wall(w); far.position.set(cx, -D / 2, zB - 1.4);
+  const near = wall(w); near.position.set(cx, -D / 2, zA + 1.4);
+  g.add(far, near);
+  [x0, x1].forEach((x) => { const s = wall(len); s.rotation.y = Math.PI / 2; s.position.set(x, -D / 2, zc); g.add(s); });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2), k.floorMat);
+  floor.position.set(cx, -D, zc);
+  g.add(floor);
+  return g;
+}
+function makeFork(zA, zB) {
+  const M = LV.mirage, grp = new THREE.Group();
+  const act = [0, 1, 2];
+  if (Math.random() >= (M.three ?? 0.5)) act.splice(Math.floor(Math.random() * 3), 1);   // 2 vias: a faixa que sobra é buraco de verdade e sempre aparece como buraco
+  const real = pick(act);
+  const lanes = [0, 1, 2].map((i) => {
+    const isAct = act.includes(i), truthHole = !isAct || i !== real;
+    let shownHole = truthHole;
+    if (isAct) shownHole = i === real ? Math.random() < 0.5 : Math.random() < 0.2;     // via real às vezes aparece como buraco; as falsas quase sempre aparecem como chão
+    return { perm: !isAct, truthHole, shownHole, fl: { t: rnd(0.3, 1.2), on: 0 }, reveal: 0 };
+  });
+  if (!lanes.some((L) => !L.perm && L.shownHole !== L.truthHole)) lanes[real].shownHole = true;   // sempre existe pelo menos uma miragem
+  const chasm = [0, 1, 2].map((i) => { const c = pitChasm(LANES[i] - FK_W, LANES[i] + FK_W, zA, zB); c.visible = false; grp.add(c); return c; });
+  const shMesh = new THREE.Mesh(new THREE.PlaneGeometry(FK_W * 2 - 0.2, zA - zB).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false }));
+  shMesh.position.y = 0.07; shMesh.visible = false;
+  const stu = makeStudent(Math.random() < 0.5 ? 'henrique' : 'leonardo', 3.2);
+  stu.visible = false;
+  grp.add(shMesh, stu);
+  scene.add(grp);
+  const f = { zA, zB, len: zA - zB, grp, lanes, chasm, act, shMesh, stu, sw: { on: false, t: rnd(0.8, 1.8), lane: act[0], tx: 0 }, dead: false, t: 0 };
+  forks.push(f);
+  for (let i = scenery.length - 1; i >= 0; i--) { const o = scenery[i]; if (o.z < zA + 3 && o.z > zB - 3) { scene.remove(o.mesh); scenery.splice(i, 1); } }
+  return f;
+}
+function dropFork(f) {
+  scene.remove(f.grp);
+  f.grp.traverse((m) => { if (m.geometry && m.geometry !== unitPlane) m.geometry.dispose(); });
+  f.shMesh.material.dispose(); f.stu.material.dispose();
+}
+function forkHole(f, i) {                              // o que a via i MOSTRA agora: true = buraco
+  const L = f.lanes[i];
+  if (L.perm) return true;
+  if (f.dead || L.reveal > 0) return L.truthHole;       // morreu ou está na sombra: mostra a verdade
+  return L.fl.on > 0 ? L.truthHole : L.shownHole;       // miragem pisca a verdade
+}
+function syncPits() {                                  // manda para o shader os buracos visíveis e liga/desliga os paredões
+  let n = 0;
+  forks.forEach((f) => f.lanes.forEach((L, i) => {
+    const hole = forkHole(f, i);
+    f.chasm[i].visible = hole;
+    if (hole && n < 8) pitU.value[n++].set(LANES[i] - FK_W, LANES[i] + FK_W, f.zA, f.zB);
+  }));
+  for (; n < 8; n++) pitU.value[n].set(1, -1, 0, 0);
+}
+function updateForks(dt) {
+  for (const f of forks) {
+    f.t += dt;
+    f.lanes.forEach((L) => {
+      if (L.reveal > 0) L.reveal -= dt;
+      if (L.perm || L.shownHole === L.truthHole) return;            // só miragem pisca
+      if (L.fl.on > 0) L.fl.on -= dt;
+      else if ((L.fl.t -= dt) <= 0) { L.fl.on = rnd(0.14, 0.24); L.fl.t = rnd(0.9, 2.1); }
+    });
+    const sw = f.sw;                                               // aluno voando por cima: a sombra revela uma via
+    if ((sw.t -= dt) <= 0) {
+      if (sw.on) { sw.on = false; sw.t = rnd(2.0, 3.4); }
+      else { sw.on = true; sw.t = rnd(1.4, 2.0); sw.lane = pick(f.act); sw.tx = LANES[sw.lane]; f.stu.position.x = sw.tx + (Math.random() < 0.5 ? -14 : 14); }
+    }
+    const arrived = sw.on && Math.abs(f.stu.position.x - sw.tx) < 1.2;
+    f.stu.visible = sw.on;
+    if (sw.on) {
+      f.stu.position.x += (sw.tx - f.stu.position.x) * Math.min(1, 5 * dt);
+      f.stu.position.set(f.stu.position.x, 8.5 + Math.sin(f.t * 3) * 0.4, f.zB - 4);
+      if (arrived) f.lanes[sw.lane].reveal = 0.1;
+    }
+    f.shMesh.visible = arrived && !f.lanes[sw.lane].truthHole;     // sombra só cai onde tem chão de verdade
+    if (f.shMesh.visible) f.shMesh.position.set(sw.tx, 0.07, (f.zA + f.zB) / 2);
+  }
+  syncPits();
+}
+function forkFall(P) {                                 // a via embaixo do jogador é buraco DE VERDADE?
+  const f = forks.find((q) => cz < q.zA - 0.8 && cz > q.zB + 0.8);
+  if (!f) return false;
+  return f.lanes[P.x < -FK_W ? 0 : P.x > FK_W ? 2 : 1].truthHole;
+}
+
 function fallDeath(P) {                             // caiu na fenda: a lagartixa despenca no escuro e os alunos aparecem na outra beirada
-  const r = rifts.find((q) => cz < q.zA && cz > q.zB) || rifts[0];
+  const r = rifts.find((q) => cz < q.zA && cz > q.zB) || forks.find((q) => cz < q.zA && cz > q.zB) || rifts[0] || forks[0];
+  forks.forEach((f) => { f.dead = true; }); syncPits();   // miragem some: mostra a verdade
   state = 'dead';
   timeReset();
   endTimer = 3.8; deadT = 0; deadShown = false;
@@ -1066,6 +1179,7 @@ function updateBullets(dt) {
 
 /* ================= POWER-UP DO AVIÃO ================= */
 function spawnPUItem() {
+  if (riftNear(cz - 175, 25)) return;                 // não nasce sobre fenda/bifurcação
   const g = new THREE.Group(), inner = new THREE.Group();
   const p = curWorld ? greenify(templates.lizard.clone(true)) : templates.plane.clone(true);   // deserto: lagartixa verde
   p.scale.setScalar(curWorld ? 0.7 : 0.24);
@@ -1512,6 +1626,17 @@ function update(dt) {
       nextRift = zB - rnd(...LV.rifts);
     }
   }
+  if (LV.mirage && !pu && !intro && !finishing) {        // bifurcações com miragem
+    if (cz - 175 < nextFork - 80) nextFork = cz - 175;
+    let guard = 0;
+    while (cz - 175 < nextFork && guard++ < 3 && forks.length < 2) {
+      const zA = nextFork, zB = zA - rnd(...LV.mirage.len);
+      if (zB < STOP_Z + 220) { nextFork = -1e9; break; }                 // nada perto da chegada
+      if (obstacles.some((o) => o.z < zA + 14 && o.z > zB - 14)) { nextFork -= 14; continue; }
+      makeFork(zA, zB); syncPits();
+      nextFork = zB - rnd(...LV.mirage.gap);
+    }
+  }
   if (!LV.night) {
     if (nextScene > cz + 40) nextScene = cz + 40;
     while (nextScene > cz - 180) spawnScenery();
@@ -1540,6 +1665,8 @@ function update(dt) {
   // ---- fendas: passar pulando ou cair ----
   for (let i = rifts.length - 1; i >= 0; i--) if (rifts[i].zB > cz + 20) { dropRift(rifts[i]); rifts.splice(i, 1); syncRifts(); }
   if (LV.gecko && gk.grounded && riftAt(cz, 0.8)) return fallDeath(P);
+  for (let i = forks.length - 1; i >= 0; i--) if (forks[i].zB > cz + 20) { dropFork(forks[i]); forks.splice(i, 1); }
+  if (LV.mirage) { updateForks(dt); if ((!lz || gk.grounded) && forkFall(P)) return fallDeath(P); }   // via sem chão de verdade: cai (a lagartixa verde pode pular)
 
   // ---- míssil ----
   if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
