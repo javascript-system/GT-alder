@@ -118,6 +118,7 @@ Game.onEnd = (result, lv, canRevive) => {
   } else if (result === 'win') {
     $('win-sub').textContent = (Game.inSecret() ? {
       1: 'O deserto não acabou... o chão começou a rachar, e agora você vai ter que correr como uma lagartixa e pular as fendas.',
+      2: 'Você atravessou as fendas, mas o calor está brincando com a sua vista... Nem tudo que parece chão é chão. Cuidado com as miragens!',
     } : {
       1: 'Mas eles ainda estão na sua cola... e agora os alunos vêm atrás de você.',
       2: 'A estrada acabou no rio. Hora de pegar o barco... mas tem algo nadando atrás de você.',
