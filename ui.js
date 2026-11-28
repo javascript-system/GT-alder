@@ -103,23 +103,26 @@ function goAgain() {
   if (current === 's-victory') show('s-again');
 }
 
-Game.onEnd = (result, lv, canRevive, info) => {
+Game.onEnd = (result, lv, canRevive) => {
   level = lv;
   $('hud').classList.add('hidden');
   $('warn').classList.add('hidden');
   $('ammo').classList.add('hidden');
   kpEl.classList.add('hidden'); kpCb = null;
+  wmEl.classList.add('hidden'); wmCb = null;
   if (result === 'win' && lv >= 4) {
     // vitória final: a imagem tem texto, então aparece sozinha; depois só o botão
     show('s-victory');
     victoryTimer = setTimeout(goAgain, 8000);
   } else if (result === 'win') {
-    $('win-sub').textContent = (info && info.text) || {
+    $('win-sub').textContent = (Game.inSecret() ? {
+      1: 'O deserto não acabou... os alunos vieram atrás de você, e o chão está cheio de buracos.',
+    } : {
       1: 'Mas eles ainda estão na sua cola... e agora os alunos vêm atrás de você.',
       2: 'A estrada acabou no rio. Hora de pegar o barco... mas tem algo nadando atrás de você.',
       3: 'Você despistou o jacaré, mas a noite caiu e o mar acabou. Hora de decolar.',
-    }[lv];
-    $('btn-next').textContent = (info && info.label) || `Fase ${lv + 1}`;
+    })[lv];
+    $('btn-next').textContent = `Fase ${lv + 1}`;
     show('s-win');
   } else if (lv >= 5) {
     show('s-bossdead');                 // chefão: tudo preto + mensagem
@@ -134,7 +137,8 @@ $('s-victory').addEventListener('click', goAgain);
 window.addEventListener('keydown', (e) => { if (e.key === 'Enter') goAgain(); });
 $('btn-again').addEventListener('click', () => { level = 1; startGame(); });
 
-$('btn-next').addEventListener('click', () => { level = Math.min(5, level + 1); startGame(Game.inSecret() ? { keepWorld: true } : {}); });
+// no mundo secreto o "próxima fase" continua no deserto (retry mantém o mundo atual); no normal volta ao mundo normal
+$('btn-next').addEventListener('click', () => { level = Math.min(5, level + 1); startGame(Game.inSecret() ? { retry: true } : {}); });
 
 /* Anúncios: 5s até poder pular */
 const AD_COUNT = 7; // ads/1.webp ... ads/7.webp
@@ -234,3 +238,34 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Backspace') kpPress('back');
   else if (/^\d$/.test(e.key)) kpPress(e.key);
 });
+
+/* Menu de fases do mundo secreto: o game.js chama Game.onWorldMenu(mundo, callback) quando a senha 0397 é digitada na catraca.
+   Os botões vêm de world.levels (desert_world.js), então novas fases aparecem aqui sozinhas. callback(numero) ou callback(null) = Voltar. */
+const wmEl = $('worldmenu');
+let wmCb = null;
+function wmClose(v) {
+  if (!wmCb) return;
+  const cb = wmCb;
+  wmCb = null;
+  wmEl.classList.add('hidden');
+  cb(v);
+}
+Game.onWorldMenu = (world, cb) => {
+  wmCb = cb;
+  $('wm-title').textContent = `${world.name}: escolha a fase`;
+  const box = $('wm-btns');
+  box.innerHTML = '';
+  Object.keys(world.levels).forEach((n) => {
+    const b = document.createElement('button');
+    b.textContent = `Fase ${n}`;
+    b.addEventListener('click', () => wmClose(+n));
+    box.appendChild(b);
+  });
+  const back = document.createElement('button');
+  back.className = 'small';
+  back.textContent = 'Voltar';
+  back.addEventListener('click', () => wmClose(null));
+  box.appendChild(back);
+  wmEl.classList.remove('hidden');
+};
+window.addEventListener('keydown', (e) => { if (wmCb && e.key === 'Escape') wmClose(null); });
