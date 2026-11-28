@@ -8,8 +8,10 @@ export const DesertWorld = {
   // modelos extras (pasta objects/<dir>/<file>.obj + .mtl). Se o arquivo tiver outro nome, ponha file: 'nome'.
   models: {
     cactus: { dir: 'cactus', size: 5, rot: 0, byY: true },
+    // lagartixa da fase 2 (objects/lizard/lizard.obj). noTex = cor única bege. Se ela andar de costas, ponha flip: true; se ficar pequena/grande, mude size.
+    lizard: { dir: 'lizard', size: 3.2, rot: 0, align: 'wide', noTex: true },
   },
-  fallbackColor: { cactus: 0x3c9a3e },
+  fallbackColor: { cactus: 0x3c9a3e, lizard: 0xd9c59a },   // lizard: o bege da lagartixa
 
   // fases do deserto. Fase 1 = igual à fase 1 normal, só que na areia.
   levels: {
@@ -21,14 +23,14 @@ export const DesertWorld = {
       sunCol: 0xfff0c8,        // sol mais quente
       intro: 'MUNDO SECRETO: O DESERTO!',
     },
-    // Fase 2: você vira uma LAGARTIXA BEGE (sem arma). ESPAÇO pula: toque rápido = pulo baixo, segurando = pulo alto e longo.
-    // rifts  = intervalo (m) entre fendas; riftLen = comprimento de cada fenda (10-19 m; pulo baixo cobre ~14 m, pulo alto ~24 m).
+    // Fase 2: você vira a LAGARTIXA BEGE (sem arma). ESPAÇO pula: quanto mais tempo segurar, mais alto e mais longe (toque = ~14 m, segurar até ~0,5 s = ~32 m).
+    // rifts = intervalo (m) entre fendas; riftLen = comprimento normal (10-19 m); bigRift = chance (0 a 1) de a fenda ser GRANDE, com bigLen de comprimento (22-28 m: só passa segurando quase tudo).
     // As fendas rasgam o mapa inteiro (chão e as 3 faixas) e embaixo é escuro. Cair = morte normal (alunos aparecem do outro lado).
-    // Obstáculos (galinha, capivara) dá para pular por cima; cacto é alto demais: desvie de faixa (A/D).
+    // Galinha e capivara dá para pular por cima; cacto é alto demais: desvie de faixa (A/D).
     2: {
       finish: 3000, cruise: 28, min: 10, max: 44, obsGap: [26, 50], missile: [12, 22], enemy: null,
       gecko: true,
-      rifts: [55, 105], riftLen: [10, 19],
+      rifts: [55, 105], riftLen: [10, 19], bigRift: 0.3, bigLen: [22, 28],
       sand: true, fog: 0xf1dca8, groundCol: 0xc9a85a, sunCol: 0xfff0c8,
       final: true,             // ao chegar: tela de vitória. Para criar a fase 3, tire isto daqui e adicione 3: { ... }
       intro: 'DESERTO FASE 2: você é uma lagartixa! ESPAÇO pula (segure para pular mais alto). Cuidado com as fendas!',
