@@ -140,7 +140,7 @@ function loadModel(key) {
       outer.rotation.y = cfg.rot;
       templates[key] = outer;
       const sz = new THREE.Box3().setFromObject(outer).getSize(new THREE.Vector3());
-      HIT[key] = { hw: Math.max(0.4, Math.min(1.4, sz.x / 2)), hd: Math.max(0.4, Math.min(1.2, sz.z / 2)), hh: sz.y };
+      HIT[key] = { hw: Math.max(0.4, Math.min(1.4, sz.x / 2)), hd: Math.max(0.4, Math.min(1.2, sz.z / 2)) };
       console.log(`[GTAlder] ${key}: ${sz.x.toFixed(2)} x ${sz.y.toFixed(2)} x ${sz.z.toFixed(2)} (largura x altura x comprimento)`);
       resolve();
     };
@@ -193,11 +193,9 @@ function loadAssets(onProgress = () => {}) {
     planeModel.visible = false;
     boatModel = templates.boat.clone(true);
     boatModel.visible = false;
-    lizardModel = templates.lizard.clone(true);     // mundo secreto: lagarto no lugar do avião
-    lizardModel.visible = false;
     headlight = new THREE.PointLight(0xbfd4ff, 300, 70);
     headlight.position.set(0, 3, -8);
-    carObj.add(carModel, planeModel, boatModel, lizardModel, gun = buildGun(), headlight);
+    carObj.add(carModel, planeModel, boatModel, gun = buildGun(), headlight);
     scene.add(carObj);
 
     crocL = Math.max(1, new THREE.Box3().setFromObject(templates.crocodile).getSize(new THREE.Vector3()).z);
@@ -230,7 +228,6 @@ function loadAssets(onProgress = () => {}) {
     music = new Audio('music.mp3?v=2');
     music.loop = true;
     music.volume = 0.55;
-    if (DesertWorld.music) worldTrack(DesertWorld).preload = 'auto';   // já deixa a música do deserto carregando
     bossMusic = new Audio('boss.mp3');               // música do chefão (fase 5)
     bossMusic.loop = true;
     bossMusic.volume = 0.6;
@@ -431,6 +428,9 @@ function setTerrain() {
   waveBase = LV.plane ? 0.4 : 1;
   water.material.uniforms.uNight.value = LV.night ? 1 : 0;
   sandU.uAmt.value = curWorld && LV.sand ? 1 : 0;
+  const hm = !!(curWorld && LV.craters);            // fase com buracos: chão e pista são desenhados primeiro e sem profundidade,
+  ground.material.depthWrite = !hm; ground.renderOrder = hm ? -2 : 0;   // assim o fundo do buraco (abaixo de y=0) aparece por cima
+  road.material.depthWrite = !hm; road.renderOrder = hm ? -1 : 0;
   water.material.uniforms.uSun.value.copy(sun.position).normalize();
 }
 function setUnderwater(on) {
@@ -643,6 +643,7 @@ const MAG = 5, SHOT_CD = 2, RELOAD_T = 5;
 let ammo = MAG, reloading = false;
 let gunCd = 0, gunFlash = 0, adT = 30, nextEnemy = 3, hintTimer;
 let nextObs, nextScene, nextMissile, warn, missile, houseObj, beepT, flash;
+let holes = [], nextHole = -140;                   // buracos reais do deserto (LV.craters)
 let revived = false, invuln = 0, pu = null, puItem = null, nextPU = 30, coins = 0, coinT = 0, safe9 = 4, camSnap = true, camOff = 9.5;
 const keys = {};
 let intro = null, outro = null, parkedUno = null;   // fase 3: decolagem inicial / cena final (pouso -> Fiat Uno -> casa)
@@ -657,7 +658,8 @@ function say(t, ms = 4000) {
 }
 
 function clearWorld() {
-  [...obstacles, ...scenery, ...enemies, ...bullets, ...coinsArr, ...particles].forEach((o) => scene.remove(o.mesh));
+  [...obstacles, ...scenery, ...enemies, ...bullets, ...coinsArr, ...particles, ...holes].forEach((o) => scene.remove(o.mesh));
+  holes = [];
   [...deadSprites].forEach((m) => scene.remove(m));
   deadFires.forEach((f) => scene.remove(f));
   if (missile) scene.remove(missile.mesh);
@@ -669,19 +671,16 @@ function clearWorld() {
   missile = null; warn = null; flash = null; puItem = null; deadShown = false;
   if (crocModel) crocModel.visible = false;
   waterCrocs.forEach((c) => scene.remove(c.mesh)); waterCrocs = [];
-  craters.forEach((c) => scene.remove(c.mesh)); craters = [];
 }
 
 function setModel() {
-  carModel.visible = mode === 'car' && !(pu && pu.liz);
-  if (geckoModel) geckoModel.visible = !!(pu && pu.gecko);
+  carModel.visible = mode === 'car';
   planeModel.visible = mode === 'plane';
   boatModel.visible = mode === 'boat';
-  if (lizardModel) lizardModel.visible = !!(pu && pu.liz && !pu.gecko);
 }
 
 function start(lv = 1, opts = {}) {
-  curWorld = opts.world || ((opts.retry || opts.keepWorld) ? curWorld : null);   // mundo secreto (desert_world.js) ou null = jogo normal
+  curWorld = opts.world || (opts.retry ? curWorld : null);   // mundo secreto (desert_world.js) ou null = jogo normal
   if (!(lv === 5 && opts.retry)) bossReached = false;
   level = lv; LV = (curWorld ? curWorld.levels : LEVELS)[lv];
   FINISH = LV.finish; STOP_Z = -(FINISH + 16); LAND = LV.plane ? 140 : 95;
@@ -692,7 +691,7 @@ function start(lv = 1, opts = {}) {
   state = 'playing'; pu = null; coins = 0; invuln = 0; revived = false;
   speed = CRUISE; cz = 0; finishing = false; endTimer = 0; beepT = 0; deadT = 0;
   if (LV.bossIntro) cz = STOP_Z + LAND + 25;       // fase 5: já começa chegando para o pouso
-  nextObs = -120; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
+  nextObs = -120; nextHole = -150; nextScene = 40; nextMissile = rnd(LV.missile[0] - 4, LV.missile[1] - 6);
   adT = rnd(12, 25); nextEnemy = 3; gunCd = 0; gunFlash = 0; ammo = MAG; reloading = false; nextPU = rnd(18, 35); safe9 = 4; coinT = 0;
   mode = LV.plane ? 'plane' : LV.boat ? 'boat' : 'car';
   lane = LV.plane ? 4 : 1;
@@ -704,7 +703,6 @@ function start(lv = 1, opts = {}) {
   carObj.visible = true;
   carObj.position.set(0, LV.bossIntro ? ALT : 0, cz);
   carObj.rotation.set(0, 0, 0);
-  if (LV.gecko) makeGecko();
   setModel();
   secret = (lv === 1 && !curWorld && Math.random() < SECRET_CHANCE) ? makeSecret() : null;
   houseObj = templates.house.clone(true);
@@ -722,15 +720,14 @@ function start(lv = 1, opts = {}) {
   hud.warn.classList.add('hidden');
   hud.hint.classList.add('hidden');
   hud.ammo.classList.add('hidden');
-  if (LV.gecko) { hud.ammo.textContent = 'ESPAÇO: PULAR · SEGURE = MAIS ALTO'; hud.ammo.classList.remove('empty', 'hidden'); }
   if (curWorld && LV.intro) say(LV.intro, 4500);
-  if (lv === 2) say('FASE 2: ESPAÇO para atirar nos alunos!', 6000);
-  if (lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. Não deixe o jacaré te alcançar!', 7000);
-  if (lv === 4) say('FASE 4: decolando! De noite, você é o avião. Ocupa 3 filas, desvie!', 6000);
-  if (lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃO! Pouse e chegue em casa...', 5000);
+  if (!curWorld && lv === 2) say('FASE 2: ESPAÇO para atirar nos alunos!', 6000);
+  if (!curWorld && lv === 3) say('FASE 3: A/D ou setas desviam das caixas, W acelera. Não deixe o jacaré te alcançar!', 7000);
+  if (!curWorld && lv === 4) say('FASE 4: decolando! De noite, você é o avião. Ocupa 3 filas, desvie!', 6000);
+  if (!curWorld && lv === 5 && !(opts.retry && bossReached)) say('FASE 5: CHEFÃO! Pouse e chegue em casa...', 5000);
   camSnap = true;
   engineForMode();
-  setMusic(curWorld && curWorld.music ? worldTrack(curWorld) : music);   // mundo secreto tem a própria música
+  setMusic(music);
   hud.bar.style.background = '';
   if (lv === 5 && opts.retry && bossReached) {      // morreu no chefão: volta direto para a luta (sem repetir a cena)
     boss = newBoss();
@@ -775,17 +772,82 @@ function addObstacle(kind, l, z, arr, fire, behavior = 'still', vz = 0) {
 function spawnObstacle() {                         // estrada (fases 1 e 2)
   const r = Math.random();
   const kind = curWorld ? weighted(curWorld.obstacles) : (r < 0.38 ? 'chicken' : r < 0.76 ? 'capybara' : 'tree');
-  const l = Math.floor(Math.random() * 3), z = cz - 175;
+  const z = cz - 175, hl = holeLanes(z), l0 = Math.floor(Math.random() * 3);
+  const l = hl.has(l0) ? [0, 1, 2].find((x) => !hl.has(x)) : l0;
   let behavior = 'still', vz = 0;
   if (kind !== 'tree' && !(curWorld && curWorld.staticObstacles.includes(kind))) {
     const b = Math.random();
     if (b < 0.35) { behavior = 'run'; vz = -rnd(6, 14); } else if (b < 0.65) behavior = 'switch';
   }
   addObstacle(kind, l, z, LANES, false, behavior, vz);
-  if (Math.random() < 0.2) {                       // par (sempre sobra uma faixa livre)
+  if (Math.random() < 0.2 && hl.size === 0) {      // par (sempre sobra uma faixa livre)
     const other = pick([0, 1, 2].filter((x) => x !== l));
     addObstacle('chicken', other, z - rnd(4, 10), LANES, false);
   }
+}
+
+/* ---- buracos reais (deserto fase 2): bojo abaixo do chão + borda de terra marrom ---- */
+let holeKit = null;
+function holeNoiseTex() {                          // textura de terra marrom (ruído)
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#8a5d33'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    const v = Math.floor(rnd(60, 150));
+    g.fillStyle = `rgb(${v + 40},${Math.floor(v * 0.66) + 20},${Math.floor(v * 0.36)})`;
+    g.fillRect(rnd(0, 128), rnd(0, 128), rnd(1, 5), rnd(1, 4));
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2);
+  return t;
+}
+function getHoleKit() {
+  if (holeKit) return holeKit;
+  const tex = holeNoiseTex();
+  const bowl = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);   // metade de baixo: y de 0 a -1
+  const pos = bowl.attributes.position, col = [];
+  for (let i = 0; i < pos.count; i++) {              // escurece com a profundidade
+    const d = Math.min(1, -pos.getY(i)), sh = 1 - 0.8 * Math.pow(d, 0.7);
+    col.push(sh, sh * 0.92, sh * 0.85);
+  }
+  bowl.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  holeKit = {
+    bowl,
+    bowlMat: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide }),
+    rim: new THREE.TorusGeometry(1.02, 0.2, 8, 32).rotateX(Math.PI / 2),
+    rimMat: new THREE.MeshLambertMaterial({ map: tex, color: 0xb98a58 }),
+    chunk: new THREE.DodecahedronGeometry(0.16, 0),
+    chunkMats: [0x7a5230, 0x93663b, 0x5e3d22, 0xa87848].map((c) => new THREE.MeshLambertMaterial({ color: c })),
+  };
+  return holeKit;
+}
+function makeHole(x, z, r) {
+  const k = getHoleKit(), g = new THREE.Group();
+  const bowl = new THREE.Mesh(k.bowl, k.bowlMat); bowl.scale.y = 0.75; bowl.position.y = 0.02;
+  const rim = new THREE.Mesh(k.rim, k.rimMat); rim.scale.y = 0.5; rim.position.y = 0.07;
+  g.add(bowl, rim);
+  for (let i = 0; i < 14; i++) {                    // torrões de terra em volta
+    const m = new THREE.Mesh(k.chunk, pick(k.chunkMats)), a = rnd(0, 6.283), rr = rnd(1.0, 1.5);
+    m.position.set(Math.cos(a) * rr, 0.06, Math.sin(a) * rr);
+    m.scale.set(rnd(0.6, 1.5), rnd(0.4, 1), rnd(0.6, 1.5)); m.rotation.y = rnd(0, 6.283);
+    g.add(m);
+  }
+  g.scale.setScalar(r);
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return { mesh: g, x, z, r };
+}
+function holeLanes(z) {                            // faixas com buraco perto de z
+  const set = new Set();
+  holes.forEach((h) => { if (Math.abs(h.z - z) < 14) LANES.forEach((lx, i) => { if (Math.abs(lx - h.x) < 1.5) set.add(i); }); });
+  return set;
+}
+function spawnHoles(z) {
+  const busy = new Set(obstacles.filter((o) => o.arr === LANES && Math.abs(o.z - z) < 14).map((o) => o.lane));
+  const free = shuffle3().filter((l) => !busy.has(l));
+  const n = Math.min(free.length - 1, Math.random() < 0.3 ? 2 : 1);     // nunca fecha a pista inteira
+  for (let i = 0; i < n; i++) holes.push(makeHole(LANES[free[i]], z - i * rnd(6, 12), rnd(2.1, 2.5)));
 }
 
 function spawnRow9() {                             // céu (fase 3): sempre existe uma janela de 5 filas livres (dá folga de 1 fila)
@@ -861,7 +923,6 @@ function spray(x, y, z) {
 function explode(x, y, z) {
   if (boss && boss.stage === 'fight' && boss.shield > 0 && hitShield()) return;   // super escudo toma o dano
   state = 'dead';
-  if (pu && pu.liz) { pu = null; carObj.rotation.x = 0; hud.ammo.classList.add('hidden'); }   // morreu de lagarto
   timeReset();
   const boat = mode === 'boat';
   endTimer = boat ? 4.8 : 3.6; deadT = 0; deadShown = false;
@@ -943,9 +1004,8 @@ function updateBullets(dt) {
 /* ================= POWER-UP DO AVIÃO ================= */
 function spawnPUItem() {
   const g = new THREE.Group(), inner = new THREE.Group();
-  const PUc = curWorld && curWorld.powerup;       // deserto: o item é o lagarto
-  const p = templates[PUc ? PUc.model : 'plane'].clone(true);
-  p.scale.setScalar(PUc ? PUc.itemScale : 0.24);
+  const p = templates.plane.clone(true);
+  p.scale.setScalar(0.24);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.08, 8, 28), new THREE.MeshBasicMaterial({ color: 0xffdd33 }));
   ring.rotation.x = Math.PI / 2;
   inner.add(p, ring);
@@ -957,7 +1017,6 @@ function spawnPUItem() {
 }
 
 function startPU() {
-  if (curWorld && curWorld.powerup) return startLizard();
   pu = { phase: 'takeoff', t: 0 };
   mode = 'plane';
   setModel();
@@ -991,7 +1050,6 @@ function smash(x, z) {                              // avião no chão destrói 
 }
 
 function updatePU(dt) {
-  if (pu.liz) return updateLizard(dt);
   pu.t += dt;
   const P = carObj.position;
   if (pu.phase === 'takeoff') {
@@ -1047,7 +1105,6 @@ function revive() {
   if (missile) { scene.remove(missile.mesh); missile = null; }
   warn = null; hud.warn.classList.add('hidden');
   carObj.visible = true;
-  if (LV.gecko) { makeGecko(); hud.ammo.classList.remove('hidden'); }
   setModel();
   speed = CRUISE; invuln = REVIVE_INVULN; adT = rnd(20, 35);
   state = 'playing';
@@ -1066,7 +1123,7 @@ function win() {
   state = 'won';
   stopEngine();
   sfx.win();
-  setTimeout(() => Game.onEnd && Game.onEnd('win', LV.final ? 4 : level, undefined, curWorld ? { text: LV.winText, label: LV.nextLabel } : null), 900);   // final: tela de vitória
+  setTimeout(() => Game.onEnd && Game.onEnd('win', LV.final ? 4 : level), 900);   // final: tela de vitória
 }
 
 /* ================= FINAL DA FASE 3 ================= */
@@ -1103,7 +1160,7 @@ function updateOutro(dt) {
 
 /* ================= INPUT ================= */
 function changeLane(d) {
-  if (state !== 'playing' || portal || LV.boat || finishing || intro || (pu && !pu.liz && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
+  if (state !== 'playing' || portal || LV.boat || finishing || intro || (pu && pu.phase !== 'air') || (boss && (boss.stage !== 'fight' || boss.air))) return;
   const air9 = mode === 'plane';
   const n = Math.max(air9 ? 1 : laneMinCar(), Math.min(air9 ? 7 : 2, lane + d));   // avião: centro entre 1 e 7 (ocupa 3 filas)
   if (n !== lane) {
@@ -1117,7 +1174,6 @@ addEventListener('keydown', (e) => {
   if (e.repeat) { keys[k] = true; return; }
   keys[k] = true;
   if (k === ' ' && boss) bossTrigger();
-  if (k === ' ' && pu && pu.liz) lizJump();
   if (k === 'a' || k === 'arrowleft') changeLane(-1);
   if (k === 'd' || k === 'arrowright') changeLane(1);
 });
@@ -1302,7 +1358,7 @@ function update(dt) {
   if (intro) {
     intro.t += dt;
     speed = 18 + (CRUISE - 18) * Math.min(1, intro.t / 4.5);
-  } else if (pu && !pu.liz) {
+  } else if (pu) {
     const tgt = { takeoff: 70, air: 85, landing: 45, blink: CRUISE }[pu.phase];
     speed += (tgt - speed) * Math.min(1, 2 * dt);
   } else if (!finishing) {
@@ -1322,7 +1378,7 @@ function update(dt) {
   cz -= speed * dt;
 
   // ---- posição do jogador ----
-  const centered = (pu && !pu.liz && pu.phase !== 'air') || (finishing && plane);
+  const centered = (pu && pu.phase !== 'air') || (finishing && plane);
   if (!plane && lane < laneMinCar()) lane = laneMinCar();
   const tx = centered ? 0 : (plane ? arr[lane] : laneX(lane));
   P.x += (tx - P.x) * Math.min(1, 10 * dt);
@@ -1337,8 +1393,8 @@ function update(dt) {
   else if (LV.plane) P.y = finishing ? ALT * Math.max(0, Math.min(1, rem / LAND)) : ALT;
   if (!state || state !== 'playing') return;
   if (eng) eng.update(speed);
-  if (invuln > 0) { invuln -= dt; (plane ? planeModel : pu && pu.liz ? (pu.gecko ? geckoModel : lizardModel) : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
-  gun.visible = level === 2 && mode === 'car';
+  if (invuln > 0) { invuln -= dt; (plane ? planeModel : carModel).visible = invuln <= 0 || Math.floor(invuln * 10) % 2 === 0; }
+  gun.visible = !!LV.enemy && mode === 'car';
   const air = plane && P.y > 6;
   streaks.visible = air;
   if (air) streaks.children.forEach((m) => {
@@ -1346,20 +1402,16 @@ function update(dt) {
     m.scale.z = 1 + speed * 0.04;
   });
 
-  if (craters.length) {                                          // deserto fase 2: cair na cratera = fim
-    for (let i = craters.length - 1; i >= 0; i--) {
-      const c = craters[i];
-      if (c.z > cz + 30) { scene.remove(c.mesh); craters.splice(i, 1); continue; }
-      const dx = P.x / (c.rx * 0.95), dz = (c.z - cz) / (c.rz * 0.92);
-      if (dx * dx + dz * dz < 1 && P.y < 0.4 && invuln <= 0 && (!finishing || rem > 40)) return explode(P.x, P.y, cz);
-    }
-  }
   if (secret && updateSecret(P)) return;
   // ---- spawns ----
-  if ((!pu || pu.liz) && !intro && !finishing && rem > LAND + 45) {
+  if (!pu && !intro && !finishing && rem > LAND + 45) {
     if (cz - 175 < nextObs - 80) nextObs = cz - 175;      // ressincroniza (ex.: depois do voo) para não empilhar obstáculos
-    while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (LV.gecko) { nextObs -= spawnCrater(); continue; } else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
+    while (cz - 175 < nextObs) { if (LV.plane) spawnRow9(); else if (!inSecretSpan(cz - 175)) spawnObstacle(); nextObs -= rnd(...LV.obsGap); }
     if (nextObs > cz - 175) nextObs = cz - 175 - rnd(...LV.obsGap);
+  }
+  if (curWorld && LV.craters && !pu && !intro && !finishing && rem > LAND + 45) {   // buracos na pista (deserto)
+    if (cz - 175 < nextHole - 80) nextHole = cz - 175;
+    while (cz - 175 < nextHole) { spawnHoles(cz - 175); nextHole -= rnd(...LV.craters); }
   }
   if (!LV.night) {
     if (nextScene > cz + 40) nextScene = cz + 40;
@@ -1384,25 +1436,20 @@ function update(dt) {
       const h = HIT[o.kind];
       if (Math.abs(o.z - cz) < (plane ? 1.8 : 1.5) + h.hd && Math.abs(o.x - P.x) < (plane ? 4.0 : h.hw + 0.7) && Math.abs(o.y - P.y) < 5) return explode(P.x, P.y, cz);
     }
-    else if (pu && pu.liz && (!finishing || rem > 40)) {          // lagarto: pula por cima; cair em cima explode o objeto
-      const h = HIT[o.kind];
-      if (Math.abs(o.z - cz) < 1.5 + h.hd && Math.abs(o.x - P.x) < h.hw + 0.7) {
-        const top = h.hh;
-        if (pu.vy < 0 && pu.prevY >= top - 0.3 && P.y <= top + 0.8) {
-          burst(o.x, Math.max(1, top * 0.6), o.z, [0x9be36a, 0xff9900, 0xffdd33, 0xffffff], 38);
-          noise(0.3, 0.45, 1500); tone(150, 0.25, 'sawtooth', 0.15, 45);
-          shake = Math.max(shake, 0.45);
-          pu.vy = curWorld.powerup.bounce;                         // quica depois de esmagar
-          scene.remove(o.mesh); obstacles.splice(i, 1);
-          continue;
-        }
-        if (P.y < top - 0.3 && invuln <= 0) return explode(P.x, P.y, cz);
-      }
+  }
+
+  // ---- buracos: cair num deles é morte normal (explosão + alunos correndo) ----
+  for (let i = holes.length - 1; i >= 0; i--) {
+    const h = holes[i];
+    if (h.z > cz + 15) { scene.remove(h.mesh); holes.splice(i, 1); continue; }
+    if (!pu && invuln <= 0 && (!finishing || rem > 40) && Math.hypot(P.x - h.x, cz - h.z) < h.r * 0.85) {
+      burst(P.x, 0.4, cz, [0x8a5a2b, 0xb8854a, 0x5a3a1a, 0xd9b27a], 40, 14);
+      return explode(P.x, P.y, cz);
     }
   }
 
   // ---- míssil ----
-  if ((!pu || pu.liz) && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
+  if (!pu && !intro && !warn && !missile && !finishing && rem > 300 && !secretBusy() && (nextMissile -= dt) <= 0) { warn = { t: 0, lane, arr }; beepT = 0; hud.warn.classList.remove('hidden'); }
   if (warn) {
     warn.t += dt; beepT -= dt;
     if (beepT <= 0) { sfx.beep(); beepT = 0.22 - warn.t * 0.06; }
@@ -1416,7 +1463,7 @@ function update(dt) {
     missile.mesh.position.z = missile.z;
     missile.mesh.rotation.z += 6 * dt;
     if (!missile.passed && Math.abs(missile.z - cz) < 14) { missile.passed = true; sfx.whoosh(); }
-    if ((!pu || pu.liz) && invuln <= 0 && Math.abs(missile.z - cz) < 2.5 && Math.abs(missile.x - P.x) < (plane ? 4.4 : 1.7) && Math.abs(missile.y - P.y) < 4) return explode(P.x, P.y, cz);
+    if (!pu && invuln <= 0 && Math.abs(missile.z - cz) < 2.5 && Math.abs(missile.x - P.x) < (plane ? 4.4 : 1.7) && Math.abs(missile.y - P.y) < 4) return explode(P.x, P.y, cz);
     if (missile && missile.z > cz + 25) { scene.remove(missile.mesh); missile = null; }
   }
 
@@ -1453,7 +1500,7 @@ function update(dt) {
   if (adT <= 0 && !pu && !intro && !warn && !missile && !finishing && rem > 400 && !secretBusy()) { pauseForAd(); return; }
 
   // ---- arma + alunos (fase 2) ----
-  if (level === 2 && mode === 'car' && !pu) {
+  if (LV.enemy && mode === 'car' && !pu) {
     gunCd -= dt;
     if (reloading && gunCd <= 0) { reloading = false; ammo = MAG; }
     if (keys[' '] && gunCd <= 0 && !finishing) shoot();
@@ -1796,10 +1843,6 @@ function timeReset() {                               // morreu / acabou a luta: 
   setTimeLook(0);
 }
 
-function worldTrack(w) {                             // música própria de um mundo (desert_world.js -> music)
-  if (!w._audio) { const a = new Audio(w.music); a.loop = true; a.volume = w.musicVolume ?? 0.55; w._audio = a; }
-  return w._audio;
-}
 function setMusic(t) {
   if (curMusic && curMusic !== t) curMusic.pause();
   curMusic = t;
@@ -2911,6 +2954,7 @@ function updateFight(dt) {
 const SECRET_CHANCE = 1;               // 1 = aparece sempre na fase 1; 0.3 = em 30% das partidas
 const SECRET_AT = [500, 2200];         // distância (m) sorteada para a saída. Para testar rápido: [150, 150]
 const SECRET_CODE = '6742';
+const LEVEL_SELECT_CODE = '0397';       // no lugar da senha: abre o menu de fases do mundo secreto
 const PT = { L: 120, lanes: 4, laneW: 3.4, R: 20, run: 65, taper: 25 };
 let curWorld = null, secret = null, portal = null;
 
@@ -3086,6 +3130,17 @@ function askCode(pt) {
       pt.phase = 'open'; pt.t = 0;
       secret.gate.lamps.color.setHex(0x35ff6a);
       sfx.power(); say('ACESSO LIBERADO!', 2500);
+    } else if (code === LEVEL_SELECT_CODE && Game.onWorldMenu) {
+      pt.phase = 'menu'; pt.t = 0;                     // espera a escolha da fase (o carro fica parado na catraca)
+      secret.gate.lamps.color.setHex(0xffd21f);
+      Game.onWorldMenu(DesertWorld, (lv) => {
+        if (portal !== pt) return;
+        if (lv) {
+          pt.pick = lv; pt.phase = 'open'; pt.t = 0;
+          secret.gate.lamps.color.setHex(0x35ff6a);
+          sfx.power(); say('ACESSO LIBERADO!', 2500);
+        } else { pt.phase = 'deny'; pt.t = 0; pt.denyT = 0.2; }   // "Voltar": o carro dá ré
+      });
     } else {
       pt.phase = 'deny'; pt.t = 0; pt.denyT = 0.2;
       if (code !== null) {
@@ -3098,8 +3153,8 @@ function askCode(pt) {
   };
   if (Game.onKeypad) Game.onKeypad(cb); else cb(window.prompt('Senha:'));
 }
-function enterWorld(world) {
-  start(1, { world });
+function enterWorld(world, lv = 1) {
+  start(lv, { world });
   setFade('#fff6dd', 1, 0);
   setTimeout(() => setFade('#fff6dd', 0, 1400), 80);
 }
@@ -3161,100 +3216,13 @@ function updatePortal(dt) {
     pt.v = Math.min(pt.v + 9 * dt, 14);
     P.x -= pt.v * dt;
     if (!pt.fading && pt.t > 0.7) { pt.fading = true; setFade('#fff6dd', 1, 900); }
-    if (pt.t >= 1.8) { enterWorld(DesertWorld); return; }
+    if (pt.t >= 1.8) { enterWorld(DesertWorld, pt.pick || 1); return; }
   }
   speed = Math.abs(pt.v);
   if (eng) eng.update(speed);
   hud.speed.textContent = Math.round(speed * 3.6 * 1.5) + ' km/h';
 }
 
-
-/* ================= DESERTO: LAGARTO (no lugar do avião) ================= */
-// Configurado em desert_world.js -> powerup. Mesmo espaço do carro; ESPAÇO pula alto; cair em cima de algo explode o objeto.
-let lizardModel = null;
-function startLizard() {
-  pu = { liz: true, t: 0, vy: 0, prevY: 0 };
-  setModel();
-  burst(carObj.position.x, 1.5, cz, [0x9be36a, 0xd8ffb0, 0xffffff], 30, 6);
-  sfx.power();
-  hud.ammo.classList.remove('hidden');
-  say('LAGARTO! ESPAÇO para pular alto. Caindo em cima das coisas, elas explodem!', 4500);
-}
-function lizJump() {
-  if (state !== 'playing') return;
-  if (carObj.position.y > 0.05 || pu.vy > 0) { pu.buf = 0.12; return; }     // apertou um pouco antes de pousar: pula assim que tocar o chão
-  pu.vy = pu.gecko ? LV.gecko.jumpV : curWorld.powerup.jumpV;
-  pu.holdT = 0;
-  tone(pu.gecko ? 520 : 380, 0.18, 'triangle', 0.12, 900);
-}
-function updateLizard(dt) {
-  const L = curWorld.powerup, G = pu.gecko ? LV.gecko : null, P = carObj.position;
-  pu.t += dt;
-  pu.prevY = P.y;
-  if (pu.buf > 0) pu.buf -= dt;
-  if (P.y > 0 || pu.vy > 0) {
-    let g = G ? G.gravity : L.gravity;
-    if (G && pu.vy > 0 && keys[' '] && pu.holdT < G.maxHold) { g = G.gravityHold; pu.holdT += dt; }   // segurando ESPAÇO: sobe mais
-    pu.vy -= g * dt;
-    P.y += pu.vy * dt;
-    if (P.y <= 0) {
-      if (pu.vy < -8) { burst(P.x, 0.3, cz, [0xe9d08a, 0xf1dca8, 0xffffff], 12, 14); noise(0.15, 0.2, 1200); shake = Math.max(shake, 0.2); }
-      P.y = 0; pu.vy = 0;
-      if (pu.buf > 0) { pu.buf = 0; lizJump(); }
-    }
-  }
-  carObj.rotation.x = Math.max(-0.4, Math.min(0.4, pu.vy * 0.01));
-  if (G) return;                                                  // lagartixa: dura a fase inteira
-  hud.ammo.textContent = `LAGARTO: ESPAÇO pula · ${Math.max(0, Math.ceil(L.duration - pu.t))}s`;
-  hud.ammo.classList.remove('empty');
-  if (pu.t > L.duration - L.blink) lizardModel.visible = Math.floor(pu.t * 8) % 2 === 0;   // pisca no fim, como o avião
-  if (pu.t >= L.duration && P.y <= 0.05) endLizard();
-}
-function endLizard() {
-  pu = null;
-  carObj.position.y = 0; carObj.rotation.x = 0;
-  setModel();
-  nextPU = rnd(40, 70); invuln = 1.5;
-  hud.ammo.classList.add('hidden');
-}
-
-/* ================= DESERTO FASE 2: LAGARTIXA + CRATERAS ================= */
-// Configurado em desert_world.js -> levels[2] (gecko, craters). Segurar ESPAÇO = pulo mais alto/longo.
-let geckoModel = null, craters = [], craterMats = null;
-const CRATER_GEO = new THREE.CircleGeometry(1, 40);
-function makeGecko() {
-  const G = LV.gecko;
-  if (!geckoModel) {
-    geckoModel = templates.lizard.clone(true);
-    geckoModel.traverse((m) => {
-      if (!m.isMesh) return;
-      const cl = (q) => { const c = q.clone(); c.map = null; c.color.setHex(G.color); return c; };
-      m.material = Array.isArray(m.material) ? m.material.map(cl) : cl(m.material);
-    });
-    carObj.add(geckoModel);
-  }
-  geckoModel.scale.setScalar(G.scale);
-  pu = { liz: true, gecko: true, t: 0, vy: 0, prevY: 0, holdT: 0, buf: 0 };
-  carObj.position.y = 0; carObj.rotation.x = 0;
-}
-function spawnCrater() {                                  // devolve o espaço até a próxima
-  const C = LV.craters, big = Math.random() < C.pLarge;
-  const rz = big ? rnd(...C.large) : rnd(...C.small), rx = big ? 9 : 7.5;
-  const z = cz - 175 - rz, gap = rnd(...C.gap);
-  if (z - rz < STOP_Z + 130) return 30;                   // nada perto da chegada
-  if (!craterMats) craterMats = [[1.14, 0xa8803f, 0], [1.0, 0x4a3319, 0.004], [0.8, 0x24170b, 0.008], [0.5, 0x0e0805, 0.012]].map(([k, col, y]) => ({
-    k, y, mat: new THREE.MeshBasicMaterial({ color: col, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }) }));
-  const g = new THREE.Group();
-  g.position.set(0, 0.06, z);
-  craterMats.forEach(({ k, y, mat }) => {
-    const m = new THREE.Mesh(CRATER_GEO, mat);
-    m.rotation.x = -Math.PI / 2; m.scale.set(rx * k, rz * k, 1); m.position.y = y; m.renderOrder = 2;
-    g.add(m);
-  });
-  scene.add(g);
-  craters.push({ z, rx, rz, mesh: g });
-  return rz * 2 + gap;
-}
 
 /* ================= LOOP ================= */
 const clock = new THREE.Clock();
@@ -3290,7 +3258,7 @@ function loop() {
   if (carObj) {
     const P = carObj.position, plane = mode === 'plane', boat = mode === 'boat';
     const k = 1 - Math.exp(-7 * dt);
-    let ty = (pu && pu.liz ? P.y * 0.5 : P.y) + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
+    let ty = P.y + (plane ? 5.5 : boat ? 9 : 4.3), tOff = plane ? 13 : boat ? 19 : 9.5;
     if (uw) { ty = -5.5; tOff = 12; }
     if (boss && boss.air) { ty = P.y + 5.5; tOff = 15; }
     const hd = portal ? carObj.rotation.y : 0, sn = Math.sin(hd), cs = Math.cos(hd);   // cena da curva: câmera atrás do carro, na direção dele
@@ -3317,4 +3285,4 @@ function loop() {
 }
 loop();
 
-export const Game = { onEnd: null, onAd: null, onKeypad: null, inSecret: () => !!curWorld, loadAssets, start, resume, revive };
+export const Game = { onEnd: null, onAd: null, onKeypad: null, onWorldMenu: null, inSecret: () => !!curWorld, loadAssets, start, resume, revive };
