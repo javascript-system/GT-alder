@@ -9,6 +9,9 @@ const CRUISE = 86, MIN_SPD = 38, MAX_SPD = 118;
 const ROUND_TIME = [30, 32, 34, 36];        // segundos de luta antes de aparecer a próxima lagartixa dourada
 const MISSILES_PER_PICKUP = 1;              // mísseis ganhos a cada míssil pego (são 4 acertos no total: 2 em cada)
 const HITS_TO_KILL = 2;
+const TIME_DUR = 8;                         // relógio dourado: segundos (reais) com o tempo parado
+const TIME_WORLD = 0.18;                    // velocidade dos ataques durante o tempo parado (1 = normal)
+const TIME_CAR = 0.6;                       // velocidade do seu jato/lagartixa durante o tempo parado
 const END_TEXT = 'Aldemir se sacrificou por todos os professores, valeu a pena?';
 
 export function createDesertBoss(C) {
@@ -139,14 +142,15 @@ export function createDesertBoss(C) {
   const alive = () => ['leo', 'hen'].filter((k) => !S.dead[k]);
   const hits = () => S.hits.leo + S.hits.hen;
 
-  function die() {                                     // morreu: o game.js mostra "Aldemir morreu" (tela preta + mensagem)
+  function die(hard) {                                 // morreu: o game.js mostra "Aldemir morreu" (tela preta + mensagem)
     if (S.over) return;
+    if (!hard && S.shield && S.form === 'jet') { breakShield(); return; }   // o escudo dourado toma 1 batida
     S.over = true;
     S.gl.visible = false;
     const P = C.carObj.position;
     C.explode(P.x, Math.max(P.y, 1), C.cz);
   }
-  const hurt = () => (S.phase === 'collapse' ? blast() : die());
+  const hurt = () => (S.phase === 'collapse' ? blast() : S.inv > 0 ? undefined : die());
 
   /* ================= caverna ================= */
   function buildCave() {
@@ -233,7 +237,8 @@ export function createDesertBoss(C) {
       root, phase: fromLanding ? 'crack' : 'fall', t: 0, time: 0, form: 'jet', over: false, pcz: C.cz,
       hits: { leo: 0, hen: 0 }, dead: { leo: false, hen: false }, stock: 0, round: 0, roundT: ROUND_TIME[0],
       lock: 0, grace: 0, lastLane: 4, roll: null, rise: null, y0: CEIL - 6, jv: 0,
-      cd: { msl: 3.5, prop: 6, gey: 14, clone: 20 },
+      cd: { msl: 3.5, prop: 6, gey: 14, clone: 20, shield: rnd(14, 22), clock: rnd(24, 34) },
+      shield: false, inv: 0, shItem: null, tmItem: null, ts: { on: false, left: 0, tick: 0, alt: false },
       rocks: [], geysers: [], clones: [], cmarks: [], gate: null, slow: 0, props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
       gold: null, pk: null, salvo: null, lz: null, collapseIn: 0, deb: 0, gey: 0,
     };
@@ -241,6 +246,8 @@ export function createDesertBoss(C) {
     C.setMusic(bossAudio);
     S.gl = tint(C.templates.lizard.clone(true), 0xffc928, 0x6a4a00);    // lagartixa dourada (você, no parkour)
     S.gl.scale.setScalar(1.5); S.gl.visible = false; root.add(S.gl);
+    K.lavaMat.color.setHex(0xffffff);
+    S.aura = makeAura(); S.aura.visible = false; C.carObj.add(S.aura);
     buildCave();
     S.leo = { g: makeLeo(), x: 19, y: CY + 4, rz: -58, mode: 'idle', t: 0, D: 160, p1: [4], p2: [4], spawned: false, flash: 0 };
     S.liz = { root: makeLiz(), x: -30, y: 28, z: C.cz - 80, mode: 'wall', side: -1, t: 0, next: 8, slam: 1, lt: 0, wz: 0, x0: 0, y0: 0, warn: null, flash: 0, e: new THREE.Euler(), q: new THREE.Quaternion() };
@@ -278,7 +285,7 @@ export function createDesertBoss(C) {
     C.setFade('#000', 0, 600); C.camSnap(); C.shake(0.6);
   }
   function clear() {
-    if (S) { C.scene.remove(S.root); }
+    if (S) { C.scene.remove(S.root); if (S.aura) C.carObj.remove(S.aura); C.carObj.visible = true; if (bossAudio) bossAudio.playbackRate = 1; }
     warnEls.slice().forEach(dropWarn); barEls.splice(0).forEach((d) => d.remove());
     S = null; D.on = false;
     C.setFade('#000', 0, 0);
@@ -355,7 +362,7 @@ export function createDesertBoss(C) {
 
   /* ================= jogador: lagartixa dourada (parkour) ================= */
   function startParkour() {
-    clearHazards();
+    clearHazards(); endTimeStop(true);
     S.phase = 'parkour'; S.form = 'lz'; S.roll = null;
     const P = C.carObj.position;
     C.jetModel.visible = false; C.engine(false);
@@ -417,10 +424,10 @@ export function createDesertBoss(C) {
       if (py >= p.top - 0.1 && P.y <= p.top && L.vy <= 0) sup = p;
       else if (P.y < p.top - 0.7) crash = true;        // bateu na lateral de um pilar mais alto
     }
-    if (crash && !sup) return die();
+    if (crash && !sup) return die(true);
     if (sup) { P.y = sup.top; L.vy = 0; if (!L.grounded) { L.grounded = true; C.shake(0.15); } }
     else if (L.grounded) { L.grounded = false; L.vy = 0; L.hold = 0; }
-    if (P.y < 1.2) return die();                       // caiu na lava
+    if (P.y < 1.2) return die(true);                   // caiu na lava
     gl.position.set(P.x, P.y + (L.grounded ? Math.abs(Math.sin(S.time * 16)) * 0.18 : 0), P.z);
     gl.rotation.x = clamp(L.vy * 0.025, -0.5, 0.5);
     if (S.pk) {
@@ -776,7 +783,8 @@ export function createDesertBoss(C) {
     }
   }
   function clearHazards() {
-    [...S.rocks.map((o) => o.m), ...S.rocks.map((o) => o.sh), ...S.geysers.map((o) => o.g), ...S.clones.map((o) => o.m), ...S.props.map((o) => o.m), ...S.outs.map((o) => o.g), ...S.ins.map((o) => o.g), ...S.shots.map((o) => o.g)].forEach((m) => S.root.remove(m));
+    [...S.rocks.map((o) => o.m), ...S.rocks.map((o) => o.sh), ...S.geysers.map((o) => o.g), ...S.clones.map((o) => o.m), ...S.props.map((o) => o.m), ...S.outs.map((o) => o.g), ...S.ins.map((o) => o.g), ...S.shots.map((o) => o.g), ...[S.shItem, S.tmItem].filter(Boolean).map((o) => o.g)].forEach((m) => S.root.remove(m));
+    S.shItem = S.tmItem = null;
     S.props.forEach((o) => dropWarn(o.w)); S.geysers.forEach((o) => dropWarn(o.w)); S.warns.forEach((o) => dropWarn(o.el));
     S.rocks = []; S.geysers = []; S.clones = []; S.props = []; S.outs = []; S.ins = []; S.warns = []; S.shots = []; S.salvo = null;
     S.cmarks.forEach((o) => dropWarn(o.el)); S.cmarks = [];
@@ -785,6 +793,83 @@ export function createDesertBoss(C) {
     if (L.mode === 'clone') L.mode = 'idle';
     if (Z.mode === 'crouch' || Z.mode === 'leap') { Z.mode = 'wall'; if (Z.side === 0) Z.side = -1; }
     if (Z.warn) { dropWarn(Z.warn); Z.warn = null; }
+  }
+
+  /* ================= power-ups dourados: escudo (1 batida) e relógio (para o tempo) ================= */
+  function makeAura() {                                // casca dourada em volta do jato
+    const g = new THREE.Group(), geo = new THREE.SphereGeometry(1, 24, 16);
+    const shell = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    shell.scale.set(3.3, 2.4, 4.2); shell.position.y = 0.9;
+    const rim = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, fog: false }));
+    rim.scale.copy(shell.scale).multiplyScalar(1.05); rim.position.copy(shell.position);
+    g.add(shell, rim); g.userData = { shell };
+    return g;
+  }
+  function makeShieldItem() {
+    const g = new THREE.Group(), inner = new THREE.Group();
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
+    const cage = new THREE.Mesh(new THREE.IcosahedronGeometry(1.75, 1), new THREE.MeshBasicMaterial({ color: 0xfff0b0, wireframe: true, fog: false }));
+    const aura = glowSprite(0xffc928, 10), core = glowSprite(0xfff2c0, 4);
+    inner.add(ball, cage, aura, core); g.add(inner);
+    return { g, inner, aura, spin: (dt) => { inner.rotation.y += 2 * dt; cage.rotation.x += 1.3 * dt; } };
+  }
+  function makeClockItem() {
+    const g = new THREE.Group(), inner = new THREE.Group();
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.3, 28), new THREE.MeshBasicMaterial({ color: 0xfff2c0, fog: false }));
+    face.rotation.x = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.2, 10, 32), new THREE.MeshBasicMaterial({ color: 0xffc928, fog: false }));
+    const dark = new THREE.MeshBasicMaterial({ color: 0x5a3a00, fog: false });
+    const mark = (a) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.1), dark); m.position.set(Math.sin(a) * 1.15, Math.cos(a) * 1.15, 0.2); m.rotation.z = -a; return m; };
+    const hand = (len, w) => { const p = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(w, len, 0.1), dark); m.position.y = len / 2 - 0.1; p.position.z = 0.24; p.add(m); return p; };
+    const h1 = hand(1.15, 0.1), h2 = hand(0.8, 0.16), aura = glowSprite(0xffc928, 10), core = glowSprite(0xfff2c0, 4);
+    inner.add(face, rim, mark(0), mark(Math.PI / 2), mark(Math.PI), mark(-Math.PI / 2), h1, h2, aura, core); g.add(inner);
+    return { g, inner, aura, spin: (dt, t) => { inner.rotation.y = Math.sin(t * 1.6) * 0.7; h1.rotation.z -= 6 * dt; h2.rotation.z -= 0.5 * dt; } };
+  }
+  function spawnPU(kind) {
+    const it = kind === 'shield' ? makeShieldItem() : makeClockItem(), lane = Math.floor(rnd(1, 8)), z = C.cz - 175;
+    it.g.position.set(LANE[lane], CY, z); it.g.scale.setScalar(2.2); S.root.add(it.g);
+    Object.assign(it, { kind, x: LANE[lane], z, y: CY, t: 0 });
+    if (kind === 'shield') S.shItem = it; else S.tmItem = it;
+    C.say(kind === 'shield' ? 'ESCUDO DOURADO! Pegue: aguenta 1 batida.' : 'RELÓGIO DOURADO! Pegue para parar o tempo.', 3000);
+  }
+  function updPU(dt) {
+    const P = C.carObj.position;
+    for (const key of ['shItem', 'tmItem']) {
+      const it = S[key];
+      if (!it) continue;
+      it.t += dt; it.spin(dt, it.t);
+      it.g.position.y = it.y + Math.sin(it.t * 3) * 0.5; it.aura.scale.setScalar(10 + Math.sin(it.t * 6) * 1.5);
+      if (Math.random() < dt * 10) C.burst(it.x + rnd(-1, 1), it.y + rnd(-1, 2), it.z + rnd(-1, 1), [0xffc928, 0xfff0b0], 1, -4);
+      const rel = it.z - C.cz;
+      if (Math.abs(rel) < 4 && Math.abs(it.x - P.x) < 4.5 && Math.abs(it.y - P.y) < 6) { S.root.remove(it.g); S[key] = null; if (it.kind === 'shield') gainShield(); else startTimeStop(); }
+      else if (rel > 14) { S.root.remove(it.g); S[key] = null; S.cd[it.kind === 'shield' ? 'shield' : 'clock'] = rnd(12, 20); }
+    }
+  }
+  function gainShield() {
+    S.shield = true;
+    C.sfx.power(); flash('#ffd040', 0.35);
+    C.say('ESCUDO DOURADO! Ele aguenta só 1 batida.', 3500);
+  }
+  function breakShield() {                             // o escudo toma a batida e some; você fica invencível por 2 s
+    S.shield = false; S.inv = 2; S.cd.shield = rnd(25, 35);
+    const P = C.carObj.position;
+    C.burst(P.x, P.y + 1, P.z, [0xffc928, 0xfff0b0, 0xffffff], 50, 8);
+    C.sfx.boom(); C.shake(1); flash('#ffd040', 0.5);
+    C.say('O ESCUDO QUEBROU!', 2000);
+  }
+  function startTimeStop() {
+    S.ts.on = true; S.ts.left = TIME_DUR; S.ts.tick = 0; S.ts.alt = false;
+    K.lavaMat.color.setHex(0xffe3a0);                  // tudo fica dourado e lento
+    if (bossAudio) bossAudio.playbackRate = 0.55;
+    C.sfx.timeStop(); flash('#ffd060', 0.55);
+    C.say(`O TEMPO PAROU! ${TIME_DUR}s: nada novo aparece e tudo fica lento.`, 3500);
+  }
+  function endTimeStop(silent) {
+    if (!S.ts.on) return;
+    S.ts.on = false; S.cd.clock = rnd(30, 40);
+    K.lavaMat.color.setHex(0xffffff);
+    if (bossAudio) bossAudio.playbackRate = 1;
+    if (!silent) { C.sfx.timeEnd(); C.say('O tempo voltou ao normal!', 2200); }
   }
 
   /* ================= agenda dos ataques e lagartixa dourada ================= */
@@ -805,6 +890,10 @@ export function createDesertBoss(C) {
       S.gold = { g, x: LANE[lane], z, y: CY - 1 };
       C.say('LAGARTIXA DOURADA! Pegue para virar a lagartixa!', 3500);
       C.sfx.power();
+    }
+    if (!due && !S.gold && !S.shItem && !S.tmItem) {
+      if (!S.shield && S.cd.shield <= 0) spawnPU('shield');
+      else if (S.cd.clock <= 0) spawnPU('clock');
     }
     if (!due && !S.dead.leo && S.cd.msl <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { S.salvo = { n: 3, t: 0 }; S.lock = 3.2; S.cd.msl = rnd(6, 8) * mult * tight; C.say('JATO INIMIGO: 3 MÍSSEIS! Saia das faixas com ! azul', 3200); }
     if (!S.dead.hen && S.liz.mode === 'wall') {
@@ -832,7 +921,7 @@ export function createDesertBoss(C) {
 
   /* ================= desabamento e final ================= */
   function startCollapse() {
-    clearHazards();
+    clearHazards(); endTimeStop(true);
     S.phase = 'collapse'; S.t = 0; S.deb = 1.5; S.gey = 3; S.alarm = 0; S.sput = false; S.boomT = 0;
     bars(true); C.shake(1.5); C.sfx.boom();
     C.say('A CAVERNA ESTÁ DESABANDO! COMBUSTÍVEL ACABANDO!', 3500);
@@ -868,31 +957,41 @@ export function createDesertBoss(C) {
   /* ================= loop principal do chefão ================= */
   function update(dt) {
     if (!S || S.over) return;
+    const rdt = dt;                                    // tempo real (o relógio dourado conta segundos reais)
     if (S.slow > 0) { S.slow -= dt; dt *= 0.4; }       // câmera lenta quando um inimigo cai
     S.t += dt; S.time += dt; S.pcz = C.cz;
     C.updateParticles(dt);
     if (S.phase === 'crack') { updCrack(dt); return; }
-    updCave(dt);
-    if (S.form === 'jet') updJet(dt); else updLizard(dt);
+    if (S.inv > 0) { S.inv -= dt; C.carObj.visible = S.inv <= 0 || Math.floor(S.time * 16) % 2 === 0; }
+    if (S.ts.on) {
+      S.ts.left -= rdt;
+      if (S.ts.left <= 0) endTimeStop();
+      else if ((S.ts.tick -= rdt) <= 0) { S.ts.tick = S.ts.left < 2 ? 0.25 : 0.5; C.tone((S.ts.alt = !S.ts.alt) ? 1250 : 950, 0.06, 'square', 0.08); }
+    }
+    const dtP = S.ts.on ? dt * TIME_CAR : dt, dtW = S.ts.on ? dt * TIME_WORLD : dt;   // jogador / ataques
+    updCave(dtP);
+    if (S.form === 'jet') updJet(dtP); else updLizard(dtP);
     if (S.over) return;
     if (S.phase === 'final') { if (S.t >= 1.6) { S.over = true; C.win(END_TEXT); } return; }
     updCourse();
     updWrecks(dt);
     if (S.phase === 'collapse') updCollapse(dt);
     else {
-      updLeo(dt); updLiz(dt);
+      updLeo(dtW); updLiz(dtW);
       if (S.over) return;
-      updShots(dt);
+      updShots(dtP);
       if (S.form === 'jet') {
-        updSchedule(dt);
-        updMissiles(dt); updRocks(dt); updGeysers(dt); updClones(dt); updProps(dt);
-        updGold(dt);
+        if (!S.ts.on) updSchedule(dt);                 // com o tempo parado nada novo nasce
+        updMissiles(dtW); updRocks(dtW); updGeysers(dtW); updClones(dtW); updProps(dtW);
+        updGold(dt); updPU(dt);
       }
     }
     if (S.over || S.phase === 'final') return;
+    S.aura.visible = S.shield && S.form === 'jet';
+    if (S.aura.visible) S.aura.userData.shell.material.opacity = 0.3 + 0.12 * Math.sin(S.time * 5);
     C.hud.speed.textContent = Math.round(C.speed * 3.6 * 1.5) + ' km/h';
     C.hud.bar.style.width = (hits() / (HITS_TO_KILL * 2)) * 100 + '%'; C.hud.bar.style.background = '#ff5a4d';
-    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.stock > 0 && S.form === 'jet' ? ' · ESPAÇO: míssil' : '');
+    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.stock > 0 && S.form === 'jet' ? ' · ESPAÇO: míssil' : '') + (S.shield ? ' · ESCUDO' : '') + (S.ts.on ? ` · TEMPO ${Math.ceil(S.ts.left)}s` : '');
   }
 
   addEventListener('keydown', (e) => {
