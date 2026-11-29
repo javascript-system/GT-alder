@@ -239,7 +239,7 @@ export function createDesertBoss(C) {
       lock: 0, grace: 0, lastLane: 4, roll: null, rise: null, y0: CEIL - 6, jv: 0,
       cd: { msl: 3.5, prop: 6, gey: 14, clone: 20, shield: rnd(14, 22), clock: rnd(24, 34) },
       shield: false, inv: 0, shItem: null, tmItem: null, ts: { on: false, left: 0, tick: 0, alt: false },
-      rocks: [], geysers: [], clones: [], cmarks: [], gate: null, slow: 0, props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
+      rocks: [], geysers: [], clones: [], cmarks: [], pshots: [], blasts: [], reload: 0, gate: null, slow: 0, props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
       gold: null, pk: null, salvo: null, lz: null, collapseIn: 0, deb: 0, gey: 0,
     };
     bossAudio = bossAudio || Object.assign(new Audio('desert_boss.mp3'), { loop: true, volume: 0.6 });
@@ -342,7 +342,7 @@ export function createDesertBoss(C) {
       car.rotation.x = -1.15 * Math.pow(1 - u, 1.5);
       if (u >= 1) {
         S.phase = 'fight'; S.grace = 3; car.rotation.x = 0;
-        C.say('Você recuperou o controle! W/S: velocidade · A/D: trocar de faixa', 4500);
+        C.say('Você recuperou o controle! W/S: velocidade · A/D: trocar de faixa · ESPAÇO: tiro (recarga 2s)', 5000);
         C.sfx.growl(); C.shake(1.2); flash('#ffb060', 0.5);
         const s0 = S; setTimeout(() => { if (S === s0) bars(false); }, 1800);
       }
@@ -462,6 +462,45 @@ export function createDesertBoss(C) {
     S.shots.push({ g, tgt: pick(al), vel: V3(0, 0, -C.speed), life: 5 });
     C.sfx.shoot(); C.sfx.whoosh();
     if (S.stock === 0) S.roundT = ROUND_TIME[Math.min(S.round, 3)];
+    return true;
+  }
+  /* ================= tiro pequeno: explode 3 faixas na frente (inimigos comuns e pedras), recarrega em 2 s ================= */
+  const SMALL_RELOAD = 2;
+  function fireSmall() {
+    if (S.form !== 'jet' || S.reload > 0 || (S.phase !== 'fight' && S.phase !== 'collapse')) return;
+    S.reload = SMALL_RELOAD;
+    const g = makeMissile(0.8), P = C.carObj.position, z = P.z - 3;
+    g.position.set(P.x, P.y - 0.4, z); S.root.add(g);
+    S.pshots.push({ g, x: P.x, z, pz: z, z0: z });
+    C.sfx.shoot(); C.shake(0.15);
+  }
+  function blastAt(bx, bz) {                           // destrói tudo que for comum dentro de 3 faixas (±4,6 m) e ~14 m de profundidade
+    const inside = (x, z) => Math.abs(x - bx) <= 4.6 && Math.abs(z - bz) <= 14;
+    for (let i = S.rocks.length - 1; i >= 0; i--) { const o = S.rocks[i]; if (inside(o.x, o.z)) { C.burst(o.x, o.y, o.z, [0xff9900, 0x8a7a6a], 14, 8); S.root.remove(o.m, o.sh); dropWarn(o.w); S.rocks.splice(i, 1); } }
+    for (let i = S.props.length - 1; i >= 0; i--) { const o = S.props[i]; if (inside(o.x, o.z)) { C.burst(o.x, CY, o.z, [0xff9900, 0xffe080], 14, 8); S.root.remove(o.m); dropWarn(o.w); S.props.splice(i, 1); } }
+    for (let i = S.ins.length - 1; i >= 0; i--) { const o = S.ins[i]; if (inside(o.x, o.z)) { C.burst(o.x, o.g.position.y, o.z, [0xff3300, 0xff9900, 0xffdd33], 24, 8); S.root.remove(o.g); S.ins.splice(i, 1); } }
+    for (let i = S.clones.length - 1; i >= 0; i--) { const o = S.clones[i]; if (inside(o.x, o.z)) { C.burst(o.x, CY, o.z, [0xb04bff, 0xe6b0ff], 14, 8); S.root.remove(o.m); S.clones.splice(i, 1); } }
+    C.burst(bx, CY, bz, [0xff3300, 0xff9900, 0xffdd33], 40, 10);
+    C.noise(0.7, 0.4, 900); C.shake(0.4);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(9.2, 9, 28), new THREE.MeshBasicMaterial({ color: 0xff9a30, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    m.position.set(bx, CY, bz); S.root.add(m); S.blasts.push({ m, t: 0 });
+  }
+  function updPShots(dt) {
+    for (let i = S.pshots.length - 1; i >= 0; i--) {
+      const o = S.pshots[i];
+      o.pz = o.z; o.z -= 240 * dt;
+      o.g.position.z = o.z;
+      o.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+      const lo = Math.min(o.pz, o.z) - 6, hi = Math.max(o.pz, o.z) + 6;
+      const near = (x, z) => Math.abs(x - o.x) <= 4.6 && z >= lo && z <= hi;
+      const touch = S.rocks.some((r) => near(r.x, r.z)) || S.props.some((r) => near(r.x, r.z)) || S.ins.some((r) => near(r.x, r.z)) || S.clones.some((r) => near(r.x, r.z));
+      if (touch || o.z < o.z0 - 140) { blastAt(o.x, o.z); S.root.remove(o.g); S.pshots.splice(i, 1); }
+    }
+    for (let i = S.blasts.length - 1; i >= 0; i--) {
+      const b = S.blasts[i];
+      b.t += dt; b.m.material.opacity = Math.max(0, 0.5 * (1 - b.t / 0.35));
+      if (b.t >= 0.35) { S.root.remove(b.m); S.blasts.splice(i, 1); }
+    }
   }
   const tgtPos = (k) => (k === 'leo' ? S.leo.g.position : S.liz.root.position);
   function updShots(dt) {
@@ -783,8 +822,8 @@ export function createDesertBoss(C) {
     }
   }
   function clearHazards() {
-    [...S.rocks.map((o) => o.m), ...S.rocks.map((o) => o.sh), ...S.geysers.map((o) => o.g), ...S.clones.map((o) => o.m), ...S.props.map((o) => o.m), ...S.outs.map((o) => o.g), ...S.ins.map((o) => o.g), ...S.shots.map((o) => o.g), ...[S.shItem, S.tmItem].filter(Boolean).map((o) => o.g)].forEach((m) => S.root.remove(m));
-    S.shItem = S.tmItem = null;
+    [...S.rocks.map((o) => o.m), ...S.rocks.map((o) => o.sh), ...S.geysers.map((o) => o.g), ...S.clones.map((o) => o.m), ...S.props.map((o) => o.m), ...S.outs.map((o) => o.g), ...S.ins.map((o) => o.g), ...S.shots.map((o) => o.g), ...S.pshots.map((o) => o.g), ...S.blasts.map((o) => o.m), ...[S.shItem, S.tmItem].filter(Boolean).map((o) => o.g)].forEach((m) => S.root.remove(m));
+    S.shItem = S.tmItem = null; S.pshots = []; S.blasts = [];
     S.props.forEach((o) => dropWarn(o.w)); S.geysers.forEach((o) => dropWarn(o.w)); S.warns.forEach((o) => dropWarn(o.el));
     S.rocks = []; S.geysers = []; S.clones = []; S.props = []; S.outs = []; S.ins = []; S.warns = []; S.shots = []; S.salvo = null;
     S.cmarks.forEach((o) => dropWarn(o.el)); S.cmarks = [];
@@ -962,6 +1001,7 @@ export function createDesertBoss(C) {
     S.t += dt; S.time += dt; S.pcz = C.cz;
     C.updateParticles(dt);
     if (S.phase === 'crack') { updCrack(dt); return; }
+    if (S.reload > 0) S.reload -= dt;
     if (S.inv > 0) { S.inv -= dt; C.carObj.visible = S.inv <= 0 || Math.floor(S.time * 16) % 2 === 0; }
     if (S.ts.on) {
       S.ts.left -= rdt;
@@ -975,6 +1015,7 @@ export function createDesertBoss(C) {
     if (S.phase === 'final') { if (S.t >= 1.6) { S.over = true; C.win(END_TEXT); } return; }
     updCourse();
     updWrecks(dt);
+    if (S.form === 'jet') updPShots(dt);
     if (S.phase === 'collapse') updCollapse(dt);
     else {
       updLeo(dtW); updLiz(dtW);
@@ -991,13 +1032,13 @@ export function createDesertBoss(C) {
     if (S.aura.visible) S.aura.userData.shell.material.opacity = 0.3 + 0.12 * Math.sin(S.time * 5);
     C.hud.speed.textContent = Math.round(C.speed * 3.6 * 1.5) + ' km/h';
     C.hud.bar.style.width = (hits() / (HITS_TO_KILL * 2)) * 100 + '%'; C.hud.bar.style.background = '#ff5a4d';
-    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.stock > 0 && S.form === 'jet' ? ' · ESPAÇO: míssil' : '') + (S.shield ? ' · ESCUDO' : '') + (S.ts.on ? ` · TEMPO ${Math.ceil(S.ts.left)}s` : '');
+    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.form !== 'jet' ? '' : S.stock > 0 ? ' · ESPAÇO: míssil do chefe' : S.reload > 0 ? ` · RECARGA ${Math.ceil(S.reload)}s` : ' · ESPAÇO: tiro') + (S.shield ? ' · ESCUDO' : '') + (S.ts.on ? ` · TEMPO ${Math.ceil(S.ts.left)}s` : '');
   }
 
   addEventListener('keydown', (e) => {
     if (!S || S.over || e.key !== ' ' || e.repeat) return;
     if (S.form === 'lz' && S.lz) S.lz.want = 0.12;     // pulo (com um pequeno buffer)
-    else fireMissile();
+    else if (!fireMissile()) fireSmall();              // com míssil do chefe guardado, ESPAÇO atira ele; senão sai o tiro pequeno
   });
 
   const D = { on: false, begin, update, clear, get active() { return D.on; } };
