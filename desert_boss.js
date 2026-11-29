@@ -793,36 +793,40 @@ export function createDesertBoss(C) {
     const al = alive(), mult = al.length === 2 ? 1 : 0.75, tight = 1 - 0.06 * S.round;
     S.lock -= dt;
     Object.keys(S.cd).forEach((k) => { S.cd[k] -= dt; });
-    if (!S.dead.leo && S.cd.msl <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { S.salvo = { n: 3, t: 0 }; S.lock = 3.2; S.cd.msl = rnd(6, 8) * mult * tight; C.say('JATO INIMIGO: 3 MÍSSEIS! Saia das faixas com ! azul', 3200); }
-    if (!S.dead.hen && S.liz.mode === 'wall') {
-      S.liz.next -= dt;
-      if (S.liz.next <= 0 && S.lock <= 0) {
-        if (Math.random() < 0.45) { S.liz.mode = 'ceil'; S.liz.t = 0; S.liz.slam = 1.2; S.lock = 7; C.sfx.growl(); C.say('LAGARTIXA NO TETO: PEDRAS CAINDO! Fuja das sombras de luz na lava', 3000); } else { startLeap(); S.lock = 4.8; }
-        S.liz.next = rnd(6.5, 9.5) * mult * tight;
-      }
-    }
-    if (S.cd.gey <= 0 && S.lock <= 0) {
-      if (S.round >= 2 && Math.random() < 0.5) { spawnGeyser(1); spawnGeyser(7); } else spawnGeyser(Math.floor(rnd(1, 8)));
-      S.lock = 3.8; S.cd.gey = rnd(13, 19) * mult * tight;
-    }
-    if (!S.dead.leo && S.cd.clone <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { startClone(); S.lock = 5; S.cd.clone = rnd(18, 26) * mult * tight; }
-    if (S.cd.prop <= 0) { spawnProps(); S.cd.prop = rnd(5, 8); }
-    // lagartixa dourada: aparece quando acaba o tempo da rodada e você não tem míssil guardado
-    if (S.phase === 'fight' && S.stock === 0 && !S.gold && !S.wrecks.length && alive().length && (S.roundT -= dt) <= 0 && S.lock <= 0) {
-      const g = new THREE.Group(), m = tint(C.templates.lizard.clone(true), 0xffc928, 0x6a4a00), sp = glowSprite(0xffd040, 14);
+    // lagartixa dourada: quando o tempo da rodada acaba (e você não tem míssil guardado) ela aparece assim que o ataque atual terminar
+    const goldDue = S.phase === 'fight' && S.stock === 0 && !S.gold && !S.wrecks.length && al.length > 0;
+    if (goldDue) S.roundT -= dt;
+    const due = goldDue && S.roundT <= 0;
+    if (due && S.lock <= 0) {
+      const g = new THREE.Group(), m = tint(C.templates.lizard.clone(true), 0xffc928, 0x6a4a00), sp = glowSprite(0xffd040, 24);
       m.scale.setScalar(2.2); sp.position.y = 1; g.add(m, sp);
       const lane = Math.floor(rnd(1, 8)), z = C.cz - 175;
       g.position.set(LANE[lane], CY - 1, z); S.root.add(g);
       S.gold = { g, x: LANE[lane], z, y: CY - 1 };
       C.say('LAGARTIXA DOURADA! Pegue para virar a lagartixa!', 3500);
+      C.sfx.power();
     }
+    if (!due && !S.dead.leo && S.cd.msl <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { S.salvo = { n: 3, t: 0 }; S.lock = 3.2; S.cd.msl = rnd(6, 8) * mult * tight; C.say('JATO INIMIGO: 3 MÍSSEIS! Saia das faixas com ! azul', 3200); }
+    if (!S.dead.hen && S.liz.mode === 'wall') {
+      S.liz.next -= dt;
+      if (!due && S.liz.next <= 0 && S.lock <= 0) {
+        if (Math.random() < 0.45) { S.liz.mode = 'ceil'; S.liz.t = 0; S.liz.slam = 1.2; S.lock = 7; C.sfx.growl(); C.say('LAGARTIXA NO TETO: PEDRAS CAINDO! Fuja das sombras de luz na lava', 3000); } else { startLeap(); S.lock = 4.8; }
+        S.liz.next = rnd(6.5, 9.5) * mult * tight;
+      }
+    }
+    if (!due && S.cd.gey <= 0 && S.lock <= 0) {
+      if (S.round >= 2 && Math.random() < 0.5) { spawnGeyser(1); spawnGeyser(7); } else spawnGeyser(Math.floor(rnd(1, 8)));
+      S.lock = 3.8; S.cd.gey = rnd(13, 19) * mult * tight;
+    }
+    if (!due && !S.dead.leo && S.cd.clone <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { startClone(); S.lock = 5; S.cd.clone = rnd(18, 26) * mult * tight; }
+    if (S.cd.prop <= 0) { spawnProps(); S.cd.prop = rnd(5, 8); }
   }
   function updGold(dt) {
     const k = S.gold, P = C.carObj.position;
     if (!k) return;
     k.g.rotation.y += 2.5 * dt; k.g.position.y = k.y + Math.sin(S.time * 3) * 0.5;
     const rel = k.z - C.cz;
-    if (Math.abs(rel) < 3.4 && Math.abs(k.x - P.x) < 3.4 && Math.abs(k.y - P.y) < 5) startParkour();
+    if (Math.abs(rel) < 4 && Math.abs(k.x - P.x) < 4.5 && Math.abs(k.y - P.y) < 6) startParkour();
     else if (rel > 14) { S.root.remove(k.g); S.gold = null; S.roundT = 5; }
   }
 
