@@ -17,7 +17,7 @@ export function createDesertBoss(C) {
   const ease = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
   const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
   let S = null, K = null, bossAudio = null;
-  const warnEls = [];
+  const warnEls = [], barEls = [];
 
   /* ================= recursos compartilhados (criados 1 vez) ================= */
   function canvasTex(size, draw, rx = 1, ry = 1) {
@@ -86,7 +86,7 @@ export function createDesertBoss(C) {
       ghost: add(0xb04bff, 0.6),
       mBody: body, mNose: nose, mBodyMat: new THREE.MeshBasicMaterial({ color: 0xd8d8e0 }), mNoseMat: new THREE.MeshBasicMaterial({ color: 0xff3a2a }),
       glow: canvasTex(64, (g, s) => { const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); }),
-      crack: new THREE.MeshBasicMaterial({ color: 0x050302 }),
+      crack: new THREE.MeshBasicMaterial({ color: 0x050302 }), gateMat: add(0xff2a1f, 0.2),
       sand: new THREE.MeshLambertMaterial({ color: 0xc9a85a }), road: new THREE.MeshLambertMaterial({ color: 0x55565c }),
     };
     return K;
@@ -107,14 +107,25 @@ export function createDesertBoss(C) {
     s.scale.set(size, size, 1);
     return s;
   }
-  function makeMissile() {                             // nariz para -Z, chama para +Z
+  function makeMissile(sc = 1) {                       // nariz para -Z, chama para +Z
     const g = new THREE.Group(), f = C.makeFire(2.2, 0.35);
+    g.scale.setScalar(sc);
     f.position.z = 1.6;
     g.add(new THREE.Mesh(K.mBody, K.mBodyMat), new THREE.Mesh(K.mNose, K.mNoseMat), f);
     g.userData.fire = f;
     return g;
   }
-  function mkWarn(txt = '!') { const e = document.createElement('div'); e.className = 'bwarn'; e.textContent = txt; document.body.appendChild(e); warnEls.push(e); return e; }
+  function mkWarn(txt = '!', color = '#ff2a1f', size = 84) {   // cada ataque tem seu próprio sinal (glifo + cor)
+    const e = document.createElement('div');
+    e.className = 'bwarn'; e.textContent = txt; e.style.color = color; e.style.fontSize = size + 'px';
+    document.body.appendChild(e); warnEls.push(e);
+    return e;
+  }
+  function bars(on) {                                  // faixas pretas de cinema
+    if (!barEls.length) ['top', 'bottom'].forEach((p) => { const d = document.createElement('div'); d.style.cssText = `position:fixed;left:0;right:0;${p}:0;height:0;background:#000;z-index:5;pointer-events:none;transition:height .6s`; document.body.appendChild(d); barEls.push(d); });
+    barEls.forEach((d) => { d.style.height = on ? '11vh' : '0'; });
+  }
+  function flash(c = '#fff', op = 0.6) { C.setFade(c, op, 0); setTimeout(() => C.setFade(c, 0, 350), 60); }
   function dropWarn(e) { if (!e) return; e.remove(); const i = warnEls.indexOf(e); if (i >= 0) warnEls.splice(i, 1); }
   function putWarn(e, x, y, z) {
     if (!e) return;
@@ -223,7 +234,7 @@ export function createDesertBoss(C) {
       hits: { leo: 0, hen: 0 }, dead: { leo: false, hen: false }, stock: 0, round: 0, roundT: ROUND_TIME[0],
       lock: 0, grace: 0, lastLane: 4, roll: null, rise: null, y0: CEIL - 6, jv: 0,
       cd: { msl: 3.5, prop: 6, gey: 14, clone: 20 },
-      rocks: [], geysers: [], clones: [], props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
+      rocks: [], geysers: [], clones: [], cmarks: [], gate: null, slow: 0, props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
       gold: null, pk: null, salvo: null, lz: null, collapseIn: 0, deb: 0, gey: 0,
     };
     bossAudio = bossAudio || Object.assign(new Audio('desert_boss.mp3'), { loop: true, volume: 0.6 });
@@ -231,7 +242,7 @@ export function createDesertBoss(C) {
     S.gl = tint(C.templates.lizard.clone(true), 0xffc928, 0x6a4a00);    // lagartixa dourada (você, no parkour)
     S.gl.scale.setScalar(1.5); S.gl.visible = false; root.add(S.gl);
     buildCave();
-    S.leo = { g: makeLeo(), x: 19, y: CY + 4, rz: -58, mode: 'idle', t: 0, cx: 0, D: 160, g1: 4, g2: 4, spawned: false, flash: 0 };
+    S.leo = { g: makeLeo(), x: 19, y: CY + 4, rz: -58, mode: 'idle', t: 0, D: 160, p1: [4], p2: [4], spawned: false, flash: 0 };
     S.liz = { root: makeLiz(), x: -30, y: 28, z: C.cz - 80, mode: 'wall', side: -1, t: 0, next: 8, slam: 1, lt: 0, wz: 0, x0: 0, y0: 0, warn: null, flash: 0, e: new THREE.Euler(), q: new THREE.Quaternion() };
     S.liz.root.quaternion.setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2, 'YXZ'));
     S.liz.root.position.set(S.liz.x, S.liz.y, S.liz.z);
@@ -252,6 +263,7 @@ export function createDesertBoss(C) {
       enterCave();
       C.setFade('#000', 1, 0); setTimeout(() => C.setFade('#000', 0, 800), 80);
     }
+    bars(true);
     C.say('CHEFÃO: a caverna é a sua última chance!', 4000);
   }
   function enterCave() {                               // sai da cena da rua e entra na caverna, já em queda
@@ -267,7 +279,7 @@ export function createDesertBoss(C) {
   }
   function clear() {
     if (S) { C.scene.remove(S.root); }
-    warnEls.slice().forEach(dropWarn);
+    warnEls.slice().forEach(dropWarn); barEls.splice(0).forEach((d) => d.remove());
     S = null; D.on = false;
     C.setFade('#000', 0, 0);
   }
@@ -321,7 +333,12 @@ export function createDesertBoss(C) {
       const u = clamp(S.t / 2, 0, 1);
       P.y = CY + (S.y0 - CY) * (1 - u) * (1 - u);
       car.rotation.x = -1.15 * Math.pow(1 - u, 1.5);
-      if (u >= 1) { S.phase = 'fight'; S.grace = 2.5; car.rotation.x = 0; C.say('Você recuperou o controle! W/S: velocidade · A/D: trocar de faixa', 4500); }
+      if (u >= 1) {
+        S.phase = 'fight'; S.grace = 3; car.rotation.x = 0;
+        C.say('Você recuperou o controle! W/S: velocidade · A/D: trocar de faixa', 4500);
+        C.sfx.growl(); C.shake(1.2); flash('#ffb060', 0.5);
+        const s0 = S; setTimeout(() => { if (S === s0) bars(false); }, 1800);
+      }
     } else if (S.rise) {                               // voltando a ser caça depois do parkour
       S.rise.t += dt;
       const u = S.rise.t / 1.3;
@@ -344,6 +361,7 @@ export function createDesertBoss(C) {
     C.jetModel.visible = false; C.engine(false);
     C.carObj.rotation.set(0, 0, 0);
     S.gl.visible = true; S.gl.position.copy(P);
+    flash('#ffd040', 0.55); C.burst(P.x, P.y, P.z, [0xffc928, 0xffe080, 0xffffff], 40, 6);
     S.lz = { vy: 0, grounded: false, hold: 0, spd: 22, coy: 0, want: 0 };
     if (S.gold) { S.root.remove(S.gold.g); S.gold = null; }
     buildCourse();
@@ -418,7 +436,7 @@ export function createDesertBoss(C) {
     S.form = 'jet'; S.phase = 'fight'; S.stock = MISSILES_PER_PICKUP;
     S.rise = { t: 0, y0: P.y }; C.speed = 55;
     S.grace = 1.5; S.lock = 1.5; S.cd.msl = 3; S.cd.gey = Math.max(S.cd.gey, 8); S.cd.clone = Math.max(S.cd.clone, 12);
-    C.sfx.power(); C.camSnap();
+    C.sfx.power(); C.camSnap(); flash('#ff7a50', 0.45); C.burst(P.x, P.y, P.z, [0xff5030, 0xffe080, 0xffffff], 40, 6);
     C.say('MÍSSIL PRONTO! Aperte ESPAÇO para atirar!', 4500);
   }
   function updCourse() {
@@ -430,8 +448,9 @@ export function createDesertBoss(C) {
     const al = alive();
     if (S.form !== 'jet' || S.stock <= 0 || !al.length || S.phase !== 'fight') return;
     S.stock--;
-    const g = makeMissile(), P = C.carObj.position;
+    const g = makeMissile(1.8), P = C.carObj.position;
     g.position.set(P.x, P.y - 0.6, P.z - 2);
+    C.shake(0.4); C.burst(P.x, P.y, P.z - 4, [0xffe080, 0xff7a1a, 0xffffff], 12, 4);
     S.root.add(g);
     S.shots.push({ g, tgt: pick(al), vel: V3(0, 0, -C.speed), life: 5 });
     C.sfx.shoot(); C.sfx.whoosh();
@@ -456,7 +475,8 @@ export function createDesertBoss(C) {
   function hitTarget(who, at) {
     S.hits[who]++;
     C.burst(at.x, at.y, at.z, [0xff3300, 0xff9900, 0xffdd33, 0xffffff], 40, 10);
-    C.sfx.boom(); C.shake(0.9);
+    C.sfx.boom(); C.shake(1.2); flash('#fff', 0.5);
+    C.burst(at.x, at.y, at.z, [0xff3300, 0xff9900, 0xffdd33], 50, 14);
     (who === 'leo' ? S.leo : S.liz).flash = 1;
     S.round = hits();
     S.roundT = ROUND_TIME[Math.min(S.round, 3)];
@@ -464,7 +484,7 @@ export function createDesertBoss(C) {
     C.say(`Acertou! ${hits()}/${HITS_TO_KILL * 2}`, 1800);
   }
   function killTarget(who) {                           // cai na lava com o aluno dentro; o som dele vai baixando até explodir
-    S.dead[who] = true;
+    S.dead[who] = true; S.slow = 1.6; bars(true);
     if (who === 'leo') S.salvo = null;
     const o = who === 'leo' ? S.leo.g : S.liz.root, nm = who === 'leo' ? 'leonardo' : 'henrique';
     const sp = C.makeStudent(nm, 6);
@@ -473,6 +493,7 @@ export function createDesertBoss(C) {
     const a = C.students[nm] && C.students[nm].audio;
     if (a) { a.currentTime = 0; a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = false; a.playbackRate = 1; a.volume = 0.9; a.play().catch(() => {}); }
     if (S.liz.warn) { dropWarn(S.liz.warn); S.liz.warn = null; }
+    if (S.gate) { S.root.remove(S.gate); S.gate = null; }
     S.wrecks.push({ who, g: o, sp, x: o.position.x, y: y0, rz: o.position.z - C.cz, vy: vy0, vx: rnd(-3, 3), t: 0, T, spin: rnd(-1.5, 1.5), a });
   }
   function updWrecks(dt) {
@@ -484,14 +505,16 @@ export function createDesertBoss(C) {
       w.g.rotation.z += w.spin * dt; w.g.rotation.x -= 0.5 * dt;
       w.sp.position.set(w.x + 1, w.y + 4, z + 2); w.sp.rotation.z += w.spin * 0.4 * dt;
       C.burst(w.x, w.y, z, [0x222222, 0xff7a1a], 2, -3);
+      if ((w.ch = (w.ch || 0) - dt) <= 0) { C.burst(w.x + rnd(-3, 3), w.y + rnd(-2, 3), z + rnd(-3, 3), [0xff3300, 0xff9900, 0xffdd33], 14, 8); C.shake(0.5); C.noise(0.3, 0.4, 1200); w.ch = 0.28; }   // explosões em cadeia na queda
       if (w.a) { w.a.volume = Math.max(0, 0.9 * (1 - w.t / w.T)); w.a.playbackRate = Math.max(0.5, 1 - 0.5 * (w.t / w.T)); }
       if (w.y <= 1.5) {
         C.burst(w.x, 2, z, [0xff3300, 0xff9900, 0xffdd33, 0x444444], 90, 14);
         C.burst(w.x, 4, z, [0xff5a14, 0xffe080], 50, 6);
-        C.sfx.boom(); C.shake(1.4); C.setFade('#fff3d0', 0.5, 0); setTimeout(() => C.setFade('#fff3d0', 0, 500), 70);
+        C.sfx.boom(); C.shake(1.6); flash('#fff3d0', 0.7); S.slow = 0.8;
         if (w.a) w.a.pause();
         S.root.remove(w.g, w.sp); S.wrecks.splice(i, 1);
         if (S.dead.leo && S.dead.hen && !S.wrecks.length) S.collapseIn = 1.6;
+        else if (!S.wrecks.length) bars(false);
       }
     }
     if (S.collapseIn > 0 && (S.collapseIn -= dt) <= 0 && S.phase === 'fight') startCollapse();
@@ -504,11 +527,11 @@ export function createDesertBoss(C) {
     L.t += dt;
     let tx = 19 + Math.sin(S.time * 0.8) * 3, tz = -58 + Math.sin(S.time * 0.5) * 7, ty = CY + 4 + Math.sin(S.time * 1.2) * 2, k = 2.2;
     if (L.mode === 'clone') {                          // entra na sua frente e cria os clones
-      tx = L.cx; tz = -L.D; ty = CY; k = 5;
-      if (!L.spawned && ((Math.abs(L.rz + L.D) < 12 && Math.abs(L.x - L.cx) < 4) || L.t > 2.5)) {
+      tx = 0; tz = -L.D; ty = CY + 14; k = 5;
+      if (!L.spawned && ((Math.abs(L.rz + L.D) < 12 && Math.abs(L.x) < 4) || L.t > 2.5)) {
         L.spawned = true; L.t = 0;
         const z = C.cz + L.rz;
-        spawnCloneRow(z, L.g1); spawnCloneRow(z - 45, L.g2);
+        spawnCloneRow(z, L.p1); spawnCloneRow(z - 45, L.p2); C.shake(0.6); flash('#b04bff', 0.35);
         C.tone(220, 0.6, 'sawtooth', 0.14, 700); C.noise(0.5, 0.25, 2500);
       }
       if (L.spawned && L.t > 0.9) { L.mode = 'idle'; S.lock = Math.max(S.lock, 1); }
@@ -522,36 +545,43 @@ export function createDesertBoss(C) {
     if (S.salvo) {                                     // rajada de mísseis que vão lá longe
       S.salvo.t -= dt;
       if (S.salvo.t <= 0) {
-        const m = makeMissile();
-        m.position.copy(L.g.position); S.root.add(m);
+        const m = makeMissile(3.2);
+        m.position.copy(L.g.position); m.position.x += (S.salvo.n - 2) * 2; S.root.add(m);
         S.outs.push({ g: m, z: m.position.z });
-        C.sfx.shoot();
-        S.salvo.t = 0.3;
+        C.sfx.shoot(); C.sfx.whoosh(); C.shake(0.3);
+        C.burst(L.g.position.x, L.g.position.y, L.g.position.z - 3, [0xffe080, 0xff7a1a, 0xffffff], 14, 4);
+        S.salvo.t = 0.45;
         if (--S.salvo.n <= 0) S.salvo = null;
       }
     }
   }
+  const PATTERNS = [[3, 4], [4, 5], [4], [3, 4, 8], [0, 4, 5], [0, 4], [4, 8], [0, 4, 8], [3], [5]];   // faixas com clone: todo espaço livre tem >= 3 faixas seguidas
+  const emptyOf = (p) => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((l) => !p.includes(l));
   function startClone() {
     const L = S.leo;
     L.mode = 'clone'; L.t = 0; L.spawned = false; L.D = Math.max(150, C.speed * 1.85);
-    L.g1 = clamp(C.lane + pick([-3, -2, 2, 3]), 0, 8);
-    L.g2 = clamp(L.g1 + pick([-2, -1, 1, 2]), 0, 8);
-    L.cx = LANE[L.g1];
-    C.say('O caça está criando clones! Passe pela faixa livre!', 2500);
+    L.p1 = pick(PATTERNS);
+    do L.p2 = pick(PATTERNS); while (L.p2 === L.p1 || !emptyOf(L.p2).some((l) => emptyOf(L.p1).includes(l)));   // sempre existe uma faixa livre nas duas fileiras
+    C.say('CLONES ROXOS! Passe pelos espaços livres ✔', 3000);
   }
-  function spawnCloneRow(z, gap) {                     // todas as faixas ocupadas por clones roxos, menos uma
-    for (let l = 0; l < 9; l++) {
-      if (l === gap) continue;
+  function spawnCloneRow(z, pattern) {
+    pattern.forEach((l) => {
       const m = C.templates.jet.clone(true);
       m.traverse((o) => { if (o.isMesh) o.material = K.ghost; });
       m.position.set(LANE[l], CY, z); m.scale.setScalar(0.01);
       S.root.add(m); S.clones.push({ m, x: LANE[l], z, pz: z, pop: 0 });
       C.burst(LANE[l], CY, z, [0xb04bff, 0xe6b0ff], 5, 3);
-    }
+    });
+    let run = [];                                      // ✔ verde no meio de cada espaço livre
+    emptyOf(pattern).concat([99]).forEach((l) => {
+      if (run.length && l !== run[run.length - 1] + 1) { S.cmarks.push({ el: mkWarn('✔', '#5dff6a', 70), x: LANE[run[Math.floor(run.length / 2)]], z }); run = []; }
+      run.push(l);
+    });
   }
   function updClones(dt) {
     K.ghost.opacity = 0.45 + 0.2 * Math.sin(S.time * 20);
     const P = C.carObj.position;
+    for (let i = S.cmarks.length - 1; i >= 0; i--) { const m = S.cmarks[i]; putWarn(m.el, m.x, CY + 3, m.z); if (m.z - C.cz > -25) { dropWarn(m.el); S.cmarks.splice(i, 1); } }
     for (let i = S.clones.length - 1; i >= 0; i--) {
       const c = S.clones[i];
       c.pop = Math.min(1, c.pop + dt * 4); c.m.scale.setScalar(1.15 * ease(c.pop) + 0.01);
@@ -565,9 +595,13 @@ export function createDesertBoss(C) {
     for (let i = S.outs.length - 1; i >= 0; i--) {     // saem do caça e somem na distância
       const o = S.outs[i];
       o.z -= 170 * dt; o.g.position.z = o.z; o.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
-      if (o.z < C.cz - 250) {
+      if (o.z < C.cz - 250) {                          // explode lá longe e o sinal 🚀 marca onde ele vai cair
+        C.burst(o.g.position.x, o.g.position.y, o.z, [0xffaa33, 0xff5a14, 0xffffff], 40, 6);
         S.root.remove(o.g); S.outs.splice(i, 1);
-        if (S.warns.length < 4) S.warns.push({ lane: laneNear(), t: 0, el: mkWarn(), beep: 0 });
+        const used = S.warns.map((w) => w.lane).concat(S.ins.map((m) => Math.round(m.x / 3) + 4));
+        let lane = laneNear(), tries = 0;
+        while (used.includes(lane) && tries++ < 14) lane = laneNear([-3, -2, -1, 0, 1, 2, 3]);
+        if (S.warns.length < 4) S.warns.push({ lane, t: 0, el: mkWarn('🚀', '#ff2a1f', 72), beep: 0 });
       }
     }
     for (let i = S.warns.length - 1; i >= 0; i--) {    // sinal "!" e depois o míssil cai em cima da faixa
@@ -575,12 +609,12 @@ export function createDesertBoss(C) {
       w.t += dt; w.beep -= dt;
       putWarn(w.el, LANE[w.lane], CY + 2, C.cz - 45);
       if (w.beep <= 0) { C.sfx.beep(); w.beep = Math.max(0.1, 0.24 - w.t * 0.1); }
-      if (w.t >= 1.15) {
+      if (w.t >= 1.4) {
         dropWarn(w.el); S.warns.splice(i, 1);
-        const m = makeMissile(); m.rotation.y = Math.PI;
+        const m = makeMissile(3.2); m.rotation.y = Math.PI;
         const z = C.cz - 170;
         m.position.set(LANE[w.lane], CY + 14, z); S.root.add(m);
-        S.ins.push({ g: m, x: LANE[w.lane], z, pz: z });
+        S.ins.push({ g: m, x: LANE[w.lane], z, pz: z, trail: 0 });
       }
     }
     for (let i = S.ins.length - 1; i >= 0; i--) {
@@ -589,8 +623,13 @@ export function createDesertBoss(C) {
       const rel = m.z - C.cz;
       m.g.position.set(m.x, CY + clamp(-rel - 10, 0, 160) * 0.09, m.z);
       m.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
-      if (zhit(m.z, m.pz, 3) && Math.abs(m.x - P.x) < PHW + 0.7 && Math.abs(m.g.position.y - P.y) < 3.5) return hurt();
-      if (rel > 25) { S.root.remove(m.g); S.ins.splice(i, 1); }
+      if ((m.trail -= dt) <= 0) { C.burst(m.x, m.g.position.y, m.z - 5, [0xff7a1a, 0x666666], 2, -2); m.trail = 0.07; }
+      if (zhit(m.z, m.pz, 3.5) && Math.abs(m.x - P.x) < PHW + 1.2 && Math.abs(m.g.position.y - P.y) < 3.5) return hurt();
+      if (rel > 25) {                                  // errou: explode atrás de você
+        C.burst(m.x, m.g.position.y, m.z, [0xff3300, 0xff9900, 0xffdd33], 40, 8); C.noise(0.6, 0.35, 900);
+        if (Math.abs(m.x - P.x) < 9) C.shake(0.5);
+        S.root.remove(m.g); S.ins.splice(i, 1);
+      }
     }
   }
 
@@ -604,10 +643,13 @@ export function createDesertBoss(C) {
       tx = Z.side * (W - 3.5); ty = 24 + 14 * Math.sin(S.time * 0.6); rz = -(82 + 16 * Math.sin(S.time * 0.4)); rzAng = Z.side * Math.PI / 2;
       if (Z.mode === 'crouch') {
         wz = Z.wz;
-        if (Z.warn) putWarn(Z.warn, Z.x, Z.y + 4, Z.z);
-        if (Z.t > 0.9) {                               // pula para a parede do outro lado
+        if (Z.warn) putWarn(Z.warn, Z.x, Z.y + 6, Z.z);
+        C.shake(0.25);
+        if (S.gate) K.gateMat.opacity = 0.12 + 0.12 * Math.sin(Z.t * 10);
+        if (Z.t > 1.8) {                               // pula para a parede do outro lado
           Z.mode = 'leap'; Z.lt = 0; Z.x0 = Z.x; Z.y0 = Z.y;
-          C.sfx.whoosh();
+          C.sfx.whoosh(); C.sfx.growl(); C.shake(0.8);
+          C.burst(Z.x, Z.y, Z.z, [0x8a7a6a, 0x5a4a3a, 0xff7a1a], 24, 10);
         }
       }
     } else if (Z.mode === 'ceil') {
@@ -618,12 +660,13 @@ export function createDesertBoss(C) {
     const k = Math.min(1, 3 * dt);
     if (Z.mode === 'leap') {
       Z.lt += dt;
-      const u = Z.lt / 1.5, x1 = -Z.side * (W - 3.5);
+      const u = Z.lt / 1.7, x1 = -Z.side * (W - 3.5);
       Z.x = Z.x0 + (x1 - Z.x0) * Math.min(1, u);
       Z.y = CY + (Z.y0 - CY) * (1 - Math.sin(Math.PI * Math.min(1, u)));
       Z.z = Z.wz; ry = x1 > Z.x0 ? -Math.PI / 2 : Math.PI / 2;
-      if (zhit(Z.z, Z.z, 4.6) && Math.abs(Z.x - P.x) < 9.5 && Math.abs(Z.y - P.y) < 5) return hurt();
-      if (u >= 1) { Z.mode = 'wall'; Z.side = -Z.side; Z.t = 0; if (Z.warn) { dropWarn(Z.warn); Z.warn = null; } C.shake(0.7); C.sfx.crate(); }
+      if (S.gate) K.gateMat.opacity = 0.3 + 0.2 * Math.sin(Z.lt * 25);
+      if (zhit(Z.z, Z.z, 4.6) && Math.abs(Z.x - P.x) < 8.4 && Math.abs(Z.y - P.y) < 4.5) return hurt();
+      if (u >= 1) { Z.mode = 'wall'; Z.side = -Z.side; Z.t = 0; if (Z.warn) { dropWarn(Z.warn); Z.warn = null; } if (S.gate) { S.root.remove(S.gate); S.gate = null; } C.shake(1.1); C.sfx.crate(); C.sfx.boom(); C.burst(Z.x, Z.y, Z.z, [0x8a7a6a, 0x5a4a3a, 0xff7a1a], 40, 10); }
     } else {
       const kz = Z.mode === 'crouch' ? Math.min(1, 6 * dt) : k;
       Z.x += (tx - Z.x) * k; Z.y += (ty - Z.y) * k;
@@ -638,9 +681,12 @@ export function createDesertBoss(C) {
   function startLeap() {
     const Z = S.liz;
     Z.mode = 'crouch'; Z.t = 0;
-    Z.wz = C.cz - clamp(C.speed * (1.65 + rnd(-0.15, 0.2)), 90, 190);   // ela chega no meio do caminho quando você chegar: freie, acelere ou desvie
-    Z.warn = mkWarn();
+    Z.wz = C.cz - clamp(C.speed * 2.65, 130, 250);      // ela cruza a cavidade na linha vermelha: freie (S) para chegar depois que ela passar
+    Z.warn = mkWarn('🦎', '#ffe030', 80);
+    S.gate = new THREE.Mesh(new THREE.PlaneGeometry(2 * W, CEIL), K.gateMat);
+    S.gate.position.set(0, CEIL / 2, Z.wz); S.root.add(S.gate);
     C.sfx.growl();
+    C.say('A LAGARTIXA VAI PULAR NA LINHA VERMELHA! Freie (S) e espere ela passar', 3500);
   }
   function slam() {                                    // bate no teto: caem pedras e estalactites
     const Z = S.liz;
@@ -656,7 +702,7 @@ export function createDesertBoss(C) {
     const m = new THREE.Mesh(spike ? K.stal : K.rockG, K.rockMat);
     if (spike) { m.scale.set(r, 9, r); m.rotation.x = Math.PI; } else m.scale.set(r, r * 0.85, r);
     m.position.set(LANE[lane], y0, z); S.root.add(m);
-    S.rocks.push({ m, x: LANE[lane], y: y0, z, pz: z, vy: 0, g, r, hh: spike ? 4.5 : r, spike, w: mkWarn() });
+    S.rocks.push({ m, x: LANE[lane], y: y0, z, pz: z, vy: 0, g, r, hh: spike ? 4.5 : r, spike, w: mkWarn('☄', '#ffb030', 64) });
   }
   function updRocks(dt) {
     const P = C.carObj.position;
@@ -682,8 +728,9 @@ export function createDesertBoss(C) {
     g.add(out, inn, ring);
     const z = C.cz - Math.max(60, C.speed * 2.35);
     g.position.set(LANE[lane], 0, z); S.root.add(g);
-    S.geysers.push({ g, out, inn, ring, x: LANE[lane], z, t: 0, w: mkWarn('!'), boom: false });
+    S.geysers.push({ g, out, inn, ring, x: LANE[lane], z, t: 0, w: mkWarn('🔥', '#ff6a00', 70), boom: false });
     C.noise(1.6, 0.35, 180);
+    if (S.phase !== 'collapse') C.say('A CAVERNA TREME: JATO DE LAVA! Saia das 3 faixas marcadas 🔥', 3000);
   }
   function updGeysers(dt) {
     const P = C.carObj.position;
@@ -728,6 +775,8 @@ export function createDesertBoss(C) {
     [...S.rocks.map((o) => o.m), ...S.geysers.map((o) => o.g), ...S.clones.map((o) => o.m), ...S.props.map((o) => o.m), ...S.outs.map((o) => o.g), ...S.ins.map((o) => o.g), ...S.shots.map((o) => o.g)].forEach((m) => S.root.remove(m));
     S.rocks.forEach((o) => dropWarn(o.w)); S.geysers.forEach((o) => dropWarn(o.w)); S.warns.forEach((o) => dropWarn(o.el));
     S.rocks = []; S.geysers = []; S.clones = []; S.props = []; S.outs = []; S.ins = []; S.warns = []; S.shots = []; S.salvo = null;
+    S.cmarks.forEach((o) => dropWarn(o.el)); S.cmarks = [];
+    if (S.gate) { S.root.remove(S.gate); S.gate = null; }
     const L = S.leo, Z = S.liz;
     if (L.mode === 'clone') L.mode = 'idle';
     if (Z.mode === 'crouch' || Z.mode === 'leap') { Z.mode = 'wall'; if (Z.side === 0) Z.side = -1; }
@@ -740,19 +789,19 @@ export function createDesertBoss(C) {
     const al = alive(), mult = al.length === 2 ? 1 : 0.75, tight = 1 - 0.06 * S.round;
     S.lock -= dt;
     Object.keys(S.cd).forEach((k) => { S.cd[k] -= dt; });
-    if (!S.dead.leo && S.cd.msl <= 0 && S.leo.mode === 'idle') { S.salvo = { n: 1 + (S.round >= 1 ? 1 : 0) + (S.round >= 3 ? 1 : 0), t: 0 }; S.cd.msl = rnd(3.2, 5.2) * mult * tight; }
+    if (!S.dead.leo && S.cd.msl <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { S.salvo = { n: 3, t: 0 }; S.lock = 3.2; S.cd.msl = rnd(6, 8) * mult * tight; C.say('JATO INIMIGO: 3 MÍSSEIS! Siga os sinais 🚀 e saia dessas faixas', 3200); }
     if (!S.dead.hen && S.liz.mode === 'wall') {
       S.liz.next -= dt;
       if (S.liz.next <= 0 && S.lock <= 0) {
-        if (Math.random() < 0.45) { S.liz.mode = 'ceil'; S.liz.t = 0; S.liz.slam = 1.2; S.lock = 1.5; } else { startLeap(); S.lock = 3.2; }
+        if (Math.random() < 0.45) { S.liz.mode = 'ceil'; S.liz.t = 0; S.liz.slam = 1.2; S.lock = 7; C.sfx.growl(); C.say('LAGARTIXA NO TETO: PEDRAS CAINDO! Siga os sinais ☄', 3000); } else { startLeap(); S.lock = 4.8; }
         S.liz.next = rnd(6.5, 9.5) * mult * tight;
       }
     }
     if (S.cd.gey <= 0 && S.lock <= 0) {
       if (S.round >= 2 && Math.random() < 0.5) { spawnGeyser(1); spawnGeyser(7); } else spawnGeyser(Math.floor(rnd(1, 8)));
-      S.lock = 3.2; S.cd.gey = rnd(13, 19) * mult * tight;
+      S.lock = 3.8; S.cd.gey = rnd(13, 19) * mult * tight;
     }
-    if (!S.dead.leo && S.cd.clone <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { startClone(); S.lock = 4; S.cd.clone = rnd(18, 26) * mult * tight; }
+    if (!S.dead.leo && S.cd.clone <= 0 && S.lock <= 0 && S.leo.mode === 'idle') { startClone(); S.lock = 5; S.cd.clone = rnd(18, 26) * mult * tight; }
     if (S.cd.prop <= 0) { spawnProps(); S.cd.prop = rnd(5, 8); }
     // lagartixa dourada: aparece quando acaba o tempo da rodada e você não tem míssil guardado
     if (S.phase === 'fight' && S.stock === 0 && !S.gold && !S.wrecks.length && alive().length && (S.roundT -= dt) <= 0 && S.lock <= 0) {
@@ -776,8 +825,9 @@ export function createDesertBoss(C) {
   /* ================= desabamento e final ================= */
   function startCollapse() {
     clearHazards();
-    S.phase = 'collapse'; S.t = 0; S.deb = 1.5; S.gey = 3; S.alarm = 0; S.sput = false;
-    C.say('COMBUSTÍVEL ACABANDO!', 3500);
+    S.phase = 'collapse'; S.t = 0; S.deb = 1.5; S.gey = 3; S.alarm = 0; S.sput = false; S.boomT = 0;
+    bars(true); C.shake(1.5); C.sfx.boom();
+    C.say('A CAVERNA ESTÁ DESABANDO! COMBUSTÍVEL ACABANDO!', 3500);
   }
   function updCollapse(dt) {
     C.shake(0.8);
@@ -788,6 +838,11 @@ export function createDesertBoss(C) {
       S.deb -= dt; S.gey -= dt;
       if (S.deb <= 0) { spawnRock(Math.floor(rnd(0, 9)), Math.random() < 0.35 ? 'spike' : 'rock', C.cz - Math.max(110, C.speed * 1.5)); S.deb = rnd(0.35, 0.6); }
       if (S.gey <= 0) { spawnGeyser(Math.floor(rnd(1, 8))); S.gey = rnd(2.2, 3.2); }
+    }
+    if ((S.boomT -= dt) <= 0) {                        // explosões e desabamento pela caverna toda
+      C.burst(rnd(-28, 28), rnd(8, 50), C.cz - rnd(40, 150), [0xff5a14, 0xffb030, 0x555555], 22, 10);
+      C.noise(0.4, 0.4, 900); S.boomT = rnd(0.25, 0.5);
+      if (Math.random() < 0.25) flash('#ff7a30', 0.3);
     }
     updRocks(dt); updGeysers(dt);
   }
@@ -805,6 +860,7 @@ export function createDesertBoss(C) {
   /* ================= loop principal do chefão ================= */
   function update(dt) {
     if (!S || S.over) return;
+    if (S.slow > 0) { S.slow -= dt; dt *= 0.4; }       // câmera lenta quando um inimigo cai
     S.t += dt; S.time += dt; S.pcz = C.cz;
     C.updateParticles(dt);
     if (S.phase === 'crack') { updCrack(dt); return; }
