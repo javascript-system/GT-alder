@@ -239,7 +239,7 @@ export function createDesertBoss(C) {
       lock: 0, grace: 0, lastLane: 4, roll: null, rise: null, y0: CEIL - 6, jv: 0,
       cd: { msl: 3.5, prop: 6, gey: 14, clone: 20, shield: rnd(14, 22), clock: rnd(24, 34) },
       shield: false, inv: 0, shItem: null, tmItem: null, ts: { on: false, left: 0, tick: 0, alt: false },
-      rocks: [], geysers: [], clones: [], cmarks: [], pshots: [], blasts: [], reload: 0, gate: null, slow: 0, props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
+      rocks: [], geysers: [], clones: [], cmarks: [], pshots: [], blasts: [], reload: 0, vol: null, mm: null, jz: C.cz, gate: null, slow: 0, props: [], outs: [], warns: [], ins: [], shots: [], wrecks: [], pil: [],
       gold: null, pk: null, salvo: null, lz: null, collapseIn: 0, deb: 0, gey: 0,
     };
     bossAudio = bossAudio || Object.assign(new Audio('desert_boss.mp3'), { loop: true, volume: 0.6 });
@@ -451,23 +451,96 @@ export function createDesertBoss(C) {
   }
 
   /* ================= tiro do jogador / morte dos inimigos ================= */
-  function fireMissile() {
+  function fireMissile() {                             // míssil do chefe: leque de mísseis limpa tudo, depois você vira o míssil
     const al = alive();
-    if (S.form !== 'jet' || S.stock <= 0 || !al.length || S.phase !== 'fight') return;
-    S.stock--;
-    const g = makeMissile(1.8), P = C.carObj.position;
-    g.position.set(P.x, P.y - 0.6, P.z - 2);
-    C.shake(0.4); C.burst(P.x, P.y, P.z - 4, [0xffe080, 0xff7a1a, 0xffffff], 12, 4);
-    S.root.add(g);
-    S.shots.push({ g, tgt: pick(al), vel: V3(0, 0, -C.speed), life: 5 });
-    C.sfx.shoot(); C.sfx.whoosh();
+    if (S.form !== 'jet' || S.stock <= 0 || !al.length || S.phase !== 'fight' || S.vol || S.mm) return;
+    S.stock--; endTimeStop(true);
+    clearHazards();                                    // nada mais cai enquanto você mira
+    if (S.liz.mode === 'ceil') S.liz.mode = 'wall';
+    S.vol = { t: 0, n: 0, list: [] };
     if (S.stock === 0) S.roundT = ROUND_TIME[Math.min(S.round, 3)];
+    bars(true); flash('#ffe080', 0.35); C.sfx.shoot(); C.sfx.whoosh();
+    C.say('MÍSSEIS EM LEQUE: limpando tudo!', 1500);
     return true;
   }
+  function updVolley(dt) {
+    const V = S.vol, P = C.carObj.position;
+    V.t += dt;
+    while (V.n < 9 && V.t >= V.n * 0.07) {
+      const i = V.n++, g = makeMissile(0.8);
+      g.position.set(P.x, P.y - 0.4, P.z - 3); S.root.add(g);
+      V.list.push({ g, vx: (LANE[i] - P.x) * 2.4, z: P.z - 3, range: 70 + Math.random() * 70, z0: P.z - 3 });
+      C.sfx.shoot();
+    }
+    for (let i = V.list.length - 1; i >= 0; i--) {
+      const m = V.list[i];
+      m.z -= 260 * dt; m.g.position.x += m.vx * dt; m.g.position.z = m.z;
+      m.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+      if (m.z < m.z0 - m.range) {
+        C.burst(m.g.position.x, m.g.position.y, m.z, [0xff3300, 0xff9900, 0xffdd33], 26, 9); C.noise(0.4, 0.3, 1000); C.shake(0.3);
+        S.root.remove(m.g); V.list.splice(i, 1);
+      }
+    }
+    if (V.n >= 9 && !V.list.length && V.t > 1) { S.vol = null; startMM(); }
+  }
+  /* ---- você é o míssil: A/D escolhe o alvo (Leo ou Henrique), o míssil segue o inimigo escolhido ---- */
+  function startMM() {
+    const P = C.carObj.position, al = alive();
+    const M = S.mm = { x: P.x, y: P.y, t: 0, g: makeMissile(1.4), lane0: C.lane, jx: P.x, ret: {}, tk: al.reduce((a, k) => (Math.abs(tgtPos(k).x - P.x) < Math.abs(tgtPos(a).x - P.x) ? k : a), al[0]) };
+    S.jz = C.cz;                                       // o caça segue sozinho, atrás, sem aparecer
+    M.g.position.set(M.x, M.y, C.cz); S.root.add(M.g);
+    C.carObj.visible = false;
+    al.forEach((k) => {
+      const e = document.createElement('div');
+      e.style.cssText = 'position:fixed;width:110px;height:110px;border:5px solid #fff;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:6';
+      document.body.appendChild(e); warnEls.push(e); M.ret[k] = e;
+    });
+    C.speed = 100; C.sfx.power(); C.sfx.whoosh(); flash('#fff', 0.45); C.shake(0.8);
+    C.say(al.length > 1 ? 'VOCÊ É O MÍSSIL! A/D: escolher o alvo' : 'VOCÊ É O MÍSSIL!', 3500);
+  }
+  function endMM() {                                   // volta para o caça
+    const M = S.mm, P = C.carObj.position;
+    C.cz = S.jz; P.set(M.jx, CY, C.cz); C.carObj.rotation.set(0, 0, 0); C.carObj.visible = true;
+    C.lane = S.lastLane = M.lane0;
+    S.root.remove(M.g); Object.values(M.ret).forEach(dropWarn);
+    C.speed = CRUISE; C.camSnap(); flash('#fff', 0.5); bars(false);
+    S.mm = null; S.grace = 1.5; S.lock = 2; S.cd.msl = Math.max(S.cd.msl, 3);
+  }
+  function updMM(dt) {
+    const M = S.mm, P = C.carObj.position, al = alive();
+    M.t += dt; S.jz -= CRUISE * dt;
+    if (C.lane !== 4) {                                // A/D troca de alvo (esquerda/direita)
+      const d = C.lane - 4; C.lane = 4;
+      const so = al.slice().sort((a, b) => tgtPos(a).x - tgtPos(b).x);
+      if (so.length > 1) M.tk = d < 0 ? so[0] : so[so.length - 1];
+    }
+    const T = tgtPos(M.tk), vz = Math.min(150, 100 + M.t * 60);
+    const dx = clamp((T.x - M.x) * 3.2, -45, 45), dy = clamp((T.y - M.y) * 3.2, -45, 45);
+    M.x += dx * dt; M.y += dy * dt; C.cz -= vz * dt; C.speed = vz;
+    P.set(M.x, M.y, C.cz);
+    M.g.position.set(M.x, M.y, C.cz); M.g.lookAt(M.x - dx, M.y - dy, C.cz + vz);
+    M.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
+    if ((M.tr = (M.tr || 0) - dt) <= 0) { C.burst(M.x, M.y, C.cz + 4, [0xff7a1a, 0xffe080], 2, -2); M.tr = 0.05; }
+    Object.keys(M.ret).forEach((k) => {
+      const t = tgtPos(k), el = M.ret[k];
+      putWarn(el, t.x, t.y, t.z);
+      el.style.borderColor = k === M.tk ? '#5dff6a' : 'rgba(255,255,255,.45)';
+      el.style.boxShadow = k === M.tk ? '0 0 18px #5dff6a' : 'none';
+    });
+    const dist = Math.hypot(T.x - M.x, T.y - M.y, T.z - C.cz), r = M.tk === 'leo' ? 6 : 9;
+    if (dist < r || (C.cz < T.z - 4 && dist < 22)) {
+      const at = V3(M.x, M.y, C.cz), who = M.tk;
+      endMM(); hitTarget(who, at);
+    } else if (C.cz < T.z - 25 || M.t > 7) {           // errou: o míssil volta
+      C.burst(M.x, M.y, C.cz, [0xff3300, 0xff9900, 0xffdd33], 40, 10);
+      endMM(); S.stock++; C.say('ERROU! O míssil foi devolvido.', 2500);
+    }
+  }
+
   /* ================= tiro pequeno: explode 3 faixas na frente (inimigos comuns e pedras), recarrega em 2 s ================= */
   const SMALL_RELOAD = 2;
   function fireSmall() {
-    if (S.form !== 'jet' || S.reload > 0 || (S.phase !== 'fight' && S.phase !== 'collapse')) return;
+    if (S.form !== 'jet' || S.reload > 0 || S.vol || S.mm || (S.phase !== 'fight' && S.phase !== 'collapse')) return;
     S.reload = SMALL_RELOAD;
     const g = makeMissile(0.8), P = C.carObj.position, z = P.z - 3;
     g.position.set(P.x, P.y - 0.4, z); S.root.add(g);
@@ -540,13 +613,13 @@ export function createDesertBoss(C) {
     if (a) { a.currentTime = 0; a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = false; a.playbackRate = 1; a.volume = 0.9; a.play().catch(() => {}); }
     if (S.liz.warn) { dropWarn(S.liz.warn); S.liz.warn = null; }
     if (S.gate) { S.root.remove(S.gate); S.gate = null; }
-    S.wrecks.push({ who, g: o, sp, x: o.position.x, y: y0, rz: o.position.z - C.cz, vy: vy0, vx: rnd(-3, 3), t: 0, T, spin: rnd(-1.5, 1.5), a });
+    S.wrecks.push({ who, g: o, sp, x: o.position.x, y: y0, rz: Math.max(o.position.z - S.jz, -85), vy: vy0, vx: rnd(-3, 3), t: 0, T, spin: rnd(-1.5, 1.5), a });
   }
   function updWrecks(dt) {
     for (let i = S.wrecks.length - 1; i >= 0; i--) {
       const w = S.wrecks[i];
       w.t += dt; w.vy -= 11 * dt; w.y += w.vy * dt; w.x += w.vx * dt;
-      const z = C.cz + w.rz;
+      const z = S.jz + w.rz;
       w.g.position.set(w.x, w.y, z);
       w.g.rotation.z += w.spin * dt; w.g.rotation.x -= 0.5 * dt;
       w.sp.position.set(w.x + 1, w.y + 4, z + 2); w.sp.rotation.z += w.spin * 0.4 * dt;
@@ -572,6 +645,7 @@ export function createDesertBoss(C) {
     if (S.dead.leo) return;
     L.t += dt;
     let tx = 19 + Math.sin(S.time * 0.8) * 3, tz = -58 + Math.sin(S.time * 0.5) * 7, ty = CY + 4 + Math.sin(S.time * 1.2) * 2, k = 2.2;
+    if (S.mm) tz = -165;                               // enquanto você é o míssil, eles ficam mais longe para dar tempo de escolher
     if (L.mode === 'clone') {                          // entra na sua frente e cria os clones
       tx = 0; tz = -L.D; ty = CY + 14; k = 5;
       if (!L.spawned && ((Math.abs(L.rz + L.D) < 12 && Math.abs(L.x) < 4) || L.t > 2.5)) {
@@ -584,7 +658,7 @@ export function createDesertBoss(C) {
     }
     k = Math.min(1, k * dt);
     L.x += (tx - L.x) * k; L.y += (ty - L.y) * k; L.rz += (tz - L.rz) * k;
-    L.g.position.set(L.x, L.y, C.cz + L.rz);
+    L.g.position.set(L.x, L.y, S.jz + L.rz);
     L.g.rotation.z = -(tx - L.x) * 0.08; L.g.rotation.x = Math.sin(S.time * 1.5) * 0.04;
     L.g.userData.fire.scale.z = 0.7 + Math.random() * 0.8;
     if (L.flash > 0) { L.flash -= dt * 4; glowEm(L.g, Math.max(0, L.flash)); }
@@ -711,7 +785,8 @@ export function createDesertBoss(C) {
     } else {
       const kz = Z.mode === 'crouch' ? Math.min(1, 6 * dt) : k;
       Z.x += (tx - Z.x) * k; Z.y += (ty - Z.y) * k;
-      Z.z += ((wz !== null ? wz : cz + rz) - Z.z) * kz;
+      if (S.mm) rz = -170;
+      Z.z += ((wz !== null ? wz : S.jz + rz) - Z.z) * kz;
     }
     Z.root.position.set(Z.x, Z.y, Z.z);
     Z.e.set(0, ry, rzAng, 'YXZ'); Z.q.setFromEuler(Z.e);
@@ -1001,8 +1076,9 @@ export function createDesertBoss(C) {
     S.t += dt; S.time += dt; S.pcz = C.cz;
     C.updateParticles(dt);
     if (S.phase === 'crack') { updCrack(dt); return; }
+    if (!S.mm) S.jz = C.cz;
     if (S.reload > 0) S.reload -= dt;
-    if (S.inv > 0) { S.inv -= dt; C.carObj.visible = S.inv <= 0 || Math.floor(S.time * 16) % 2 === 0; }
+    if (S.inv > 0) { S.inv -= dt; if (!S.mm) C.carObj.visible = S.inv <= 0 || Math.floor(S.time * 16) % 2 === 0; }
     if (S.ts.on) {
       S.ts.left -= rdt;
       if (S.ts.left <= 0) endTimeStop();
@@ -1010,19 +1086,20 @@ export function createDesertBoss(C) {
     }
     const dtP = S.ts.on ? dt * TIME_CAR : dt, dtW = S.ts.on ? dt * TIME_WORLD : dt;   // jogador / ataques
     updCave(dtP);
-    if (S.form === 'jet') updJet(dtP); else updLizard(dtP);
+    if (S.mm) updMM(dt); else if (S.form === 'jet') updJet(dtP); else updLizard(dtP);
     if (S.over) return;
     if (S.phase === 'final') { if (S.t >= 1.6) { S.over = true; C.win(END_TEXT); } return; }
     updCourse();
     updWrecks(dt);
     if (S.form === 'jet') updPShots(dt);
+    if (S.vol) updVolley(dt);
     if (S.phase === 'collapse') updCollapse(dt);
     else {
       updLeo(dtW); updLiz(dtW);
       if (S.over) return;
       updShots(dtP);
       if (S.form === 'jet') {
-        if (!S.ts.on) updSchedule(dt);                 // com o tempo parado nada novo nasce
+        if (!S.ts.on && !S.vol && !S.mm) updSchedule(dt);   // com o tempo parado (ou mirando o míssil) nada novo nasce
         updMissiles(dtW); updRocks(dtW); updGeysers(dtW); updClones(dtW); updProps(dtW);
         updGold(dt); updPU(dt);
       }
@@ -1032,7 +1109,7 @@ export function createDesertBoss(C) {
     if (S.aura.visible) S.aura.userData.shell.material.opacity = 0.3 + 0.12 * Math.sin(S.time * 5);
     C.hud.speed.textContent = Math.round(C.speed * 3.6 * 1.5) + ' km/h';
     C.hud.bar.style.width = (hits() / (HITS_TO_KILL * 2)) * 100 + '%'; C.hud.bar.style.background = '#ff5a4d';
-    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.form !== 'jet' ? '' : S.stock > 0 ? ' · ESPAÇO: míssil do chefe' : S.reload > 0 ? ` · RECARGA ${Math.ceil(S.reload)}s` : ' · ESPAÇO: tiro') + (S.shield ? ' · ESCUDO' : '') + (S.ts.on ? ` · TEMPO ${Math.ceil(S.ts.left)}s` : '');
+    C.hud.dist.textContent = `Chefão ${hits()}/${HITS_TO_KILL * 2}` + (S.mm ? ' · MÍSSIL: A/D troca o alvo' : S.form !== 'jet' ? '' : S.stock > 0 ? ' · ESPAÇO: míssil do chefe' : S.reload > 0 ? ` · RECARGA ${Math.ceil(S.reload)}s` : ' · ESPAÇO: tiro') + (S.shield ? ' · ESCUDO' : '') + (S.ts.on ? ` · TEMPO ${Math.ceil(S.ts.left)}s` : '');
   }
 
   addEventListener('keydown', (e) => {
